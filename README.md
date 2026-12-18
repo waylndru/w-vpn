@@ -1,7 +1,7 @@
 # w-vpn-mikrotik
 
 A VPN client for MikroTik RouterOS containers, built on [Xray-core](https://github.com/XTLS/Xray-core),
-with a web UI in the spirit of mobile clients like Happ. Route traffic into the container on the router and it
+with a web UI. Route traffic into the container on the router and it
 goes out through Xray — for one device, a list of sites, or the whole home.
 
 - **Every protocol and transport Xray has**: VLESS (Vision, Reality, VLESS Encryption), VMess, Trojan,
