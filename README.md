@@ -14,7 +14,7 @@ goes out through Xray — for one device, a list of sites, or the whole home.
 - **Built-in TUN**: Xray's own TUN inbound takes the traffic the router sends in — TCP, UDP and ping. No
   tun2socks, no extra process.
 - Delay tests, auto-updated subscriptions with traffic and expiry, User-Agent and HWID headers, optional DNS
-  server and SOCKS/HTTP proxy for the LAN, live logs, backups, and ready-to-paste RouterOS commands.
+  server and SOCKS/HTTP proxy for the LAN, live logs and backups.
 
 Image: [`waylnd/w-vpn-mikrotik`](https://hub.docker.com/r/waylnd/w-vpn-mikrotik) — `linux/arm64`
 (hAP ax², hAP ax³, RB5009, CCR2004…), `linux/arm/v7`, `linux/amd64` (CHR).
@@ -76,9 +76,11 @@ static lease.
 
 ## Remnawave
 
-The panel chooses the subscription format by User-Agent. The default User-Agent is `w-vpn-mikrotik/<version>`:
-add a **Response Rule** that answers it with `XRAY_JSON` (or pick another User-Agent in Settings). HWID headers
-(`x-hwid`, `x-device-os`, `x-ver-os`, `x-device-model`) are sent by default, so the router counts as one device.
+Subscriptions are requested at `<url>/json` first: Remnawave answers that path with Xray JSON whatever its
+Response Rules say, so no rule for this client is needed. If the panel has access by path turned off (or the
+server is not Remnawave), the address is fetched as given; then a Response Rule matching the User-Agent
+(`w-vpn-mikrotik/<version>` by default, changeable in Settings) decides the format. HWID headers (`x-hwid`,
+`x-device-os`, `x-ver-os`, `x-device-model`) are sent by default, so the router counts as one device.
 
 ## Configuration
 
@@ -102,3 +104,12 @@ docker buildx build --platform linux/arm64 -t w-vpn:dev --load .
 
 `backend/` is the Go service (API, config builder, subscription parser, Xray supervisor, network setup);
 `web/` is the Svelte UI, embedded into the binary at build time.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](https://github.com/waylndru/w-vpn-mikrotik/blob/main/LICENSE.md): use, change
+and share it freely for any noncommercial purpose; selling it or using it commercially is not allowed. The image
+also contains [Xray-core](https://github.com/XTLS/Xray-core) (MPL-2.0) and [Alpine Linux](https://alpinelinux.org)
+packages under their own licenses.
+
+Source: [github.com/waylndru/w-vpn-mikrotik](https://github.com/waylndru/w-vpn-mikrotik)

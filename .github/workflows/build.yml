@@ -75,3 +75,13 @@ jobs:
           build-args: VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Docker Hub description
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE }}
+          short-description: Xray-core VPN client for MikroTik RouterOS containers, with TUN and a web UI
+          readme-filepath: ./README.md
