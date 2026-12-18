@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -35,15 +36,63 @@ type Meta struct {
 	UpdateIntervalHours             int
 }
 
+// Remnawave sends a full config per host, each with all routing rules, so a
+// big subscription runs to megabytes.
+const maxBody = 32 << 20
+
 type Result struct {
 	Servers []store.Server
 	Errors  []string // lines that could not be parsed
 	Meta    Meta
+	URL     string // the address that answered (with /json, or as given)
 }
 
-const maxBody = 8 << 20
-
+// Fetch downloads a subscription. It first asks for Xray JSON at <url>/json:
+// Remnawave answers that path with Xray JSON whatever its response rules say
+// about the User-Agent (unless access by path is turned off), and only Xray
+// JSON keeps the panel's routing, DNS and balancers. Anything else there (an
+// error, links, a page) means the server does not offer it, and the address
+// is fetched as given.
 func Fetch(ctx context.Context, client *http.Client, rawURL string, id Identity) (*Result, error) {
+	if ju := jsonURL(rawURL); ju != "" {
+		if res, err := fetchOnce(ctx, client, ju, id); err == nil && hasJSON(res) {
+			return res, nil
+		}
+	}
+	return fetchOnce(ctx, client, rawURL, id)
+}
+
+// jsonURL appends /json to the path, keeping any query; "" if the address
+// already asks for a client type.
+func jsonURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	// work on the escaped path, so encoded characters stay as they were
+	ep := strings.TrimSuffix(u.EscapedPath(), "/")
+	switch ep[strings.LastIndex(ep, "/")+1:] {
+	case "", "json", "v2ray-json", "mihomo", "clash", "stash", "singbox":
+		return ""
+	}
+	path, err := url.PathUnescape(ep + "/json")
+	if err != nil {
+		return ""
+	}
+	u.Path, u.RawPath = path, ep+"/json"
+	return u.String()
+}
+
+func hasJSON(res *Result) bool {
+	for _, s := range res.Servers {
+		if s.Kind == store.KindJSON {
+			return true
+		}
+	}
+	return false
+}
+
+func fetchOnce(ctx context.Context, client *http.Client, rawURL string, id Identity) (*Result, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
@@ -77,6 +126,7 @@ func Fetch(ctx context.Context, client *http.Client, rawURL string, id Identity)
 		return nil, err
 	}
 	res.Meta = parseMeta(resp.Header)
+	res.URL = rawURL
 	return res, nil
 }
 

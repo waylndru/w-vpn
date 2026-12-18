@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -144,8 +145,8 @@ func narrowForTest(cfg []byte) ([]byte, error) {
 	}
 	nr := obj{"rules": []any{rule}}
 	if routing != nil {
-		if b, ok := routing["balancers"]; ok {
-			nr["balancers"] = b
+		if b, ok := routing["balancers"].([]any); ok {
+			nr["balancers"] = testFallback(b, m)
 		}
 	}
 	m["routing"] = nr
@@ -153,6 +154,41 @@ func narrowForTest(cfg []byte) ([]byte, error) {
 	delete(m, "stats")
 	delete(m, "policy")
 	return json.Marshal(m)
+}
+
+// testFallback points every balancer's fallback at the first outbound its
+// selector matches. A test instance lives a few seconds, less than the
+// observatory needs for its first round, and until then a balancer sends
+// everything to its fallback: the test would measure the fallback (a reserve
+// server, or nothing if the tag is missing) instead of the balanced nodes.
+// For the test only; the running config keeps the panel's fallback.
+func testFallback(balancers []any, m obj) []any {
+	var order []string
+	if outs, ok := m["outbounds"].([]any); ok {
+		for _, x := range outs {
+			if o, ok := x.(obj); ok {
+				if t, _ := o["tag"].(string); t != "" {
+					order = append(order, t)
+				}
+			}
+		}
+	}
+	for _, x := range balancers {
+		b, ok := x.(obj)
+		if !ok {
+			continue
+		}
+	pick:
+		for _, sel := range stringList(b["selector"]) {
+			for _, t := range order {
+				if strings.HasPrefix(t, sel) {
+					b["fallbackTag"] = t
+					break pick
+				}
+			}
+		}
+	}
+	return balancers
 }
 
 // isCatchAll tells a rule that matches all traffic from an inbound (as the

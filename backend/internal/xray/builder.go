@@ -153,12 +153,14 @@ func inboundsFor(st *store.State, _ any) func(sniff any) []any {
 }
 
 // adoptJSON prepares a complete client config (Remnawave Xray JSON) to run
-// behind our inbounds. Its own inbounds go away; routing rules that named
-// them are pointed at ours, by what the inbound was: local proxy inbounds
-// become the TUN and mixed proxy, DNS forwarders become our DNS inbound.
-// Rules left with no inbound are dropped, since they only served inbounds
-// that no longer exist. It returns the sniffing of the first proxy inbound so
-// the TUN behaves like the inbound the template was written for.
+// behind our inbounds. Its own inbounds (and its API) go away; routing rules
+// that named them are pointed at ours, by what the inbound was: local proxy
+// inbounds become the TUN and mixed proxy, DNS forwarders become our DNS
+// inbound. A rule left with no inbound is dropped, since it only served
+// inbounds that no longer exist. Tags that were not the config's inbounds are
+// kept as they are: "dns-internal" and the like name Xray's own DNS queries
+// (dns.tag) and still match. It returns the sniffing of the first proxy
+// inbound so the TUN behaves like the inbound the template was written for.
 func adoptJSON(cfg obj, dnsEnabled bool) (any, error) {
 	mapping := map[string][]string{}
 	var sniff any
@@ -170,6 +172,9 @@ func adoptJSON(cfg obj, dnsEnabled bool) (any, error) {
 			}
 			tag, _ := in["tag"].(string)
 			proto, _ := in["protocol"].(string)
+			if tag != "" {
+				mapping[tag] = nil // removed; replaced below if it has a successor
+			}
 			switch proto {
 			case "socks", "http", "mixed", "tun":
 				if tag != "" {
@@ -188,6 +193,11 @@ func adoptJSON(cfg obj, dnsEnabled bool) (any, error) {
 		}
 	}
 	delete(cfg, "inbounds")
+	if api, ok := cfg["api"].(obj); ok {
+		if tag, _ := api["tag"].(string); tag != "" {
+			mapping[tag] = nil
+		}
+	}
 
 	routing, _ := cfg["routing"].(obj)
 	if routing == nil {
@@ -207,12 +217,20 @@ func adoptJSON(cfg obj, dnsEnabled bool) (any, error) {
 		}
 		var next []string
 		seen := map[string]bool{}
+		add := func(t string) {
+			if !seen[t] {
+				seen[t] = true
+				next = append(next, t)
+			}
+		}
 		for _, t := range tags {
-			for _, m := range mapping[t] {
-				if !seen[m] {
-					seen[m] = true
-					next = append(next, m)
-				}
+			succ, removed := mapping[t]
+			if !removed {
+				add(t)
+				continue
+			}
+			for _, m := range succ {
+				add(m)
 			}
 		}
 		if len(next) == 0 {

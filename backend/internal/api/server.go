@@ -681,6 +681,23 @@ func (s *Server) refreshSub(ctx context.Context, id string) (int, error) {
 		s.logs.Add(fmt.Sprintf("[w-vpn] subscription %s: %v", sb.URL, fetchErr))
 		return 0, fetchErr
 	}
+	format := "share links"
+	for _, srv := range res.Servers {
+		if srv.Kind == store.KindJSON {
+			format = "Xray JSON"
+			break
+		}
+	}
+	via := ""
+	if res.URL != sb.URL {
+		via = " via /json"
+	}
+	name := sb.URL
+	cur := s.store.Get()
+	if fresh, _ := cur.Subscription(id); fresh != nil && fresh.Name != "" {
+		name = fresh.Name
+	}
+	s.logs.Add(fmt.Sprintf("[w-vpn] subscription %s: %d servers, %s%s", name, len(res.Servers), format, via))
 	for _, e := range res.Errors {
 		s.logs.Add("[w-vpn] subscription entry skipped: " + e)
 	}

@@ -18,7 +18,8 @@ import (
 // balancer.
 const rwTemplate = `{
   "remarks": "NL balancer",
-  "dns": {"servers": ["1.1.1.1"]},
+  "dns": {"servers": ["1.1.1.1"], "tag": "dns-internal"},
+  "api": {"tag": "api", "services": ["StatsService"]},
   "inbounds": [
     {"tag": "socks", "protocol": "socks", "listen": "127.0.0.1", "port": 10808,
      "sniffing": {"enabled": true, "destOverride": ["http", "tls"], "routeOnly": false}},
@@ -42,6 +43,8 @@ const rwTemplate = `{
       {"type": "field", "inboundTag": ["dns-in"], "outboundTag": "dns-out"},
       {"type": "field", "inboundTag": ["http"], "domain": ["domain:example.org"], "outboundTag": "direct"},
       {"type": "field", "inboundTag": ["api"], "outboundTag": "api"},
+      {"type": "field", "inboundTag": ["dns-internal"], "outboundTag": "nl-1"},
+      {"type": "field", "inboundTag": ["socks", "dns-internal"], "domain": ["domain:example.net"], "outboundTag": "direct"},
       {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"},
       {"type": "field", "inboundTag": ["socks", "http"], "network": "tcp,udp", "balancerTag": "bal"}
     ]
@@ -106,8 +109,16 @@ func TestAdoptRemnawaveTemplate(t *testing.T) {
 	if !strings.Contains(got[len(got)-1], `"inboundTag":["tun","mixed"]`) || !strings.Contains(got[len(got)-1], `"balancerTag":"bal"`) {
 		t.Errorf("catch-all rule: %s", got[len(got)-1])
 	}
-	if len(rules) != 5 {
-		t.Errorf("want 5 rules, got %d:\n%s", len(rules), all)
+	// Xray's own DNS queries keep their rules; a tag of a removed inbound
+	// next to one is replaced by ours.
+	if !strings.Contains(all, `{"inboundTag":["dns-internal"],"outboundTag":"nl-1","type":"field"}`) {
+		t.Errorf("dns-internal rule must be kept:\n%s", all)
+	}
+	if !strings.Contains(all, `"inboundTag":["tun","mixed","dns-internal"]`) {
+		t.Errorf("mixed rule must keep dns-internal and map socks:\n%s", all)
+	}
+	if len(rules) != 7 {
+		t.Errorf("want 7 rules, got %d:\n%s", len(rules), all)
 	}
 }
 
@@ -117,7 +128,7 @@ func TestDNSDisabledDropsForwarderRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(cfg)
-	if strings.Contains(s, "dns-in") || strings.Contains(s, tagDNSOut) {
+	if strings.Contains(s, `"dns-in"`) || strings.Contains(s, tagDNSIn) || strings.Contains(s, tagDNSOut) {
 		t.Errorf("no DNS inbound or rule expected when DNS is off")
 	}
 }
@@ -137,8 +148,18 @@ func TestNarrowForTestFindsBalancer(t *testing.T) {
 	if len(rules) != 1 || rules[0].(obj)["balancerTag"] != "bal" {
 		t.Errorf("rules: %v", rules)
 	}
-	if m["routing"].(obj)["balancers"] == nil {
-		t.Error("balancers must be kept")
+	bal := m["routing"].(obj)["balancers"].([]any)[0].(obj)
+	if bal["fallbackTag"] != "nl-1" {
+		t.Errorf("test fallback should be the first balanced node: %v", bal)
+	}
+
+	// a reserve fallback (existing or not) is not what the test measures
+	srv := mustServer(t, strings.Replace(rwTemplate, `"fallbackTag": "nl-1"`, `"fallbackTag": "direct"`, 1))
+	cfg, _ = BuildTest(testState(false, false), srv, 12345)
+	cfg, _ = narrowForTest(cfg)
+	_ = json.Unmarshal(cfg, &m)
+	if fb := m["routing"].(obj)["balancers"].([]any)[0].(obj)["fallbackTag"]; fb != "nl-1" {
+		t.Errorf("test fallback should become nl-1, got %v", fb)
 	}
 }
 
