@@ -62,6 +62,9 @@ func main() {
 	srv := api.New(version, st, xenv, mgr, ns, logs, webui.FS())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if os.Getenv("WVPN_NO_NET") == "" {
+		go watchTun(ctx, mgr, ns, logs)
+	}
 	srv.Start(ctx)
 
 	hs := &http.Server{Addr: listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -173,4 +176,26 @@ func randHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// watchTun puts the route to the TUN back if it is gone while Xray runs (the
+// TUN went away and came back, or attaching after a start failed), so a
+// missing route does not leave the LAN behind the kill switch.
+func watchTun(ctx context.Context, mgr *xray.Manager, ns *netsetup.Setup, logs *xray.LogBuffer) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if !mgr.Status().Running || ns.TunAttached() {
+			continue
+		}
+		logs.Add("[w-vpn] route to " + xray.TunName + " is missing; attaching again")
+		if err := ns.AttachTun(); err == nil {
+			mgr.ClearNetErr()
+		}
+	}
 }

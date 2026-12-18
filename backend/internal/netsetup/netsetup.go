@@ -110,25 +110,42 @@ func (s *Setup) Prepare() error {
 }
 
 // AttachTun points the table at the TUN once Xray has created it. A new TUN
-// comes with every start of Xray, and its routes go with the old one.
+// comes with every start of Xray, and its routes go with the old one. Xray
+// creates the device before it brings it up, so the link is set up here and
+// the route is retried until it takes: one failed attempt would leave the
+// table with only the kill switch.
 func (s *Setup) AttachTun() error {
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
-		if _, err := run("link", "show", s.TunName); err == nil {
-			break
+		err := s.attachOnce()
+		if err == nil {
+			s.Log(fmt.Sprintf("[w-vpn] traffic from %s now goes through %s", s.LanIface, s.TunName))
+			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s did not appear", s.TunName)
+			return err
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(250 * time.Millisecond)
 	}
+}
+
+func (s *Setup) attachOnce() error {
+	if _, err := run("link", "show", s.TunName); err != nil {
+		return fmt.Errorf("%s did not appear", s.TunName)
+	}
+	_, _ = run("link", "set", "dev", s.TunName, "up")
 	_ = writeSysctl("net.ipv4.conf."+s.TunName+".rp_filter", "0")
 	if _, err := run("-4", "route", "replace", "default", "dev", s.TunName, "metric", "1", "table", Table); err != nil {
 		return err
 	}
 	_, _ = run("-6", "route", "replace", "default", "dev", s.TunName, "metric", "1", "table", Table)
-	s.Log(fmt.Sprintf("[w-vpn] traffic from %s now goes through %s", s.LanIface, s.TunName))
 	return nil
+}
+
+// TunAttached tells whether the table still sends traffic to the TUN.
+func (s *Setup) TunAttached() bool {
+	out, err := run("-4", "route", "show", "table", Table, "default", "dev", s.TunName)
+	return err == nil && strings.TrimSpace(out) != ""
 }
 
 // ContainerIP returns the IPv4 address of the LAN interface, for the

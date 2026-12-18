@@ -127,6 +127,15 @@ func (m *Manager) Stop() {
 	m.stopLocked()
 }
 
+// ClearNetErr drops a network setup error once the TUN is attached after all.
+func (m *Manager) ClearNetErr() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if strings.HasPrefix(m.lastErr, "network setup") {
+		m.lastErr = ""
+	}
+}
+
 func (m *Manager) setErr(s string) {
 	m.mu.Lock()
 	m.lastErr = s
@@ -187,6 +196,8 @@ func (m *Manager) startLocked(gen int) error {
 		go func() {
 			if err := hook(); err != nil {
 				m.setErr("network setup: " + err.Error())
+			} else {
+				m.ClearNetErr()
 			}
 		}()
 	}
