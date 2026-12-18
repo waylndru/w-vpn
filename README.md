@@ -35,8 +35,6 @@ table holds only an `unreachable` route: traffic is refused, never leaked.
 ## Install on the router
 
 Needs RouterOS 7 with the `container` package, and a USB disk (internal flash is too small on most models).
-The **MikroTik** page of the web UI generates these commands with your addresses.
-
 ```routeros
 # allow containers (once; confirm with the reset button or a power cycle within 5 minutes)
 /system/device-mode/update container=yes
@@ -55,8 +53,8 @@ The **MikroTik** page of the web UI generates these commands with your addresses
 Open `http://172.18.20.2:8080`, sign in as `admin` / `admin` and change the password in **Settings**.
 On first start the container downloads the geo files (~110 MB) to `/data/geo`.
 
-Then send traffic into it — all of the LAN, only some destinations, or only some devices; the MikroTik page
-has all three. For the whole LAN:
+Then send traffic into it. For the whole LAN (to send only some sites or devices, match
+`dst-address-list=` or `src-address-list=` in the first mangle rule instead):
 
 ```routeros
 /routing/table/add name=wvpn fib
@@ -71,6 +69,10 @@ has all three. For the whole LAN:
     action=mark-routing new-routing-mark=wvpn passthrough=no comment=w-vpn
 /ip/firewall/filter/set [find where action=fasttrack-connection] connection-mark=no-mark
 ```
+
+`src-address=!…` must exclude the container's own address, so its connections to VPN servers do not loop back
+into it. If the container sits in a bridge and gets its address by DHCP, exclude that one address and give it a
+static lease.
 
 ## Remnawave
 

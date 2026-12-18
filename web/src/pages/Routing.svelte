@@ -73,7 +73,7 @@
 
 <div class="banner info">
   These rules apply to servers added from <b>share links</b>. Servers from <b>Xray JSON</b> (Remnawave templates) use the routing,
-  DNS and balancers of their own config. To send traffic around the tunnel at the router instead, use address lists — see the MikroTik page.
+  DNS and balancers of their own config. To keep traffic out of the tunnel at the router instead, use address lists in the router's mangle rules.
 </div>
 
 {#if settings}
