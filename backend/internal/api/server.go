@@ -75,7 +75,7 @@ func (s *Server) ensureGeo(ctx context.Context) {
 				continue
 			}
 			s.logs.Add("[w-vpn] downloading " + name + " from " + u)
-			if err := s.download(ctx, u, path); err != nil {
+			if err := s.downloadGeo(ctx, u, path); err != nil {
 				s.logs.Add("[w-vpn] " + name + ": " + err.Error())
 				missing = true
 			}
@@ -902,7 +902,7 @@ func (s *Server) handleGeoUpdate(w http.ResponseWriter, r *http.Request) {
 		if u == "" {
 			continue
 		}
-		if err := s.download(r.Context(), u, filepath.Join(s.env.AssetDir, name)); err != nil {
+		if err := s.downloadGeo(r.Context(), u, filepath.Join(s.env.AssetDir, name)); err != nil {
 			errs = append(errs, name+": "+err.Error())
 		}
 	}
@@ -915,6 +915,32 @@ func (s *Server) handleGeoUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true})
+}
+
+// geoMirror is where runetfreedom keeps the same files in its "release"
+// branch. A release of theirs is sometimes published before its files are
+// attached, and "releases/latest/download/..." answers 404 until they are.
+func geoMirror(u string) string {
+	const latest = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/"
+	if f, ok := strings.CutPrefix(u, latest); ok && f != "" && !strings.Contains(f, "/") {
+		return "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/" + f
+	}
+	return ""
+}
+
+// downloadGeo fetches a geo file, from the mirror if the address fails.
+func (s *Server) downloadGeo(ctx context.Context, u, dest string) error {
+	err := s.download(ctx, u, dest)
+	if err == nil {
+		return nil
+	}
+	if m := geoMirror(u); m != "" {
+		s.logs.Add("[w-vpn] " + filepath.Base(dest) + ": " + err.Error() + "; trying " + m)
+		if merr := s.download(ctx, m, dest); merr == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 func (s *Server) download(ctx context.Context, url, dest string) error {

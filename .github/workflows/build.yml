@@ -24,7 +24,8 @@ jobs:
           curl -fsSL -o x.zip https://github.com/XTLS/Xray-core/releases/download/$XV/Xray-linux-64.zip
           unzip -q x.zip xray
           for f in geoip.dat geosite.dat; do
-            curl -fsSL -o $f https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/$f
+            curl -fsSL -o $f https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/$f \
+              || curl -fsSL -o $f https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/$f
           done
       - name: Go tests
         working-directory: backend
