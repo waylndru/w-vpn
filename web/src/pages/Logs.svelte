@@ -34,11 +34,20 @@
     filter ? lines.filter((l) => l.text.toLowerCase().includes(filter.toLowerCase())) : lines,
   );
 
-  function level(text) {
-    if (/\[(Error|error)\]|failed|rejected|Failed/.test(text)) return 'err';
-    if (/\[Warning\]/.test(text)) return 'warn';
-    if (text.startsWith('[w-vpn]')) return 'app';
-    return '';
+  // Xray writes "2026/12/18 11:58:55.259 [Info] [3344656998] app/dns: message".
+  // The date repeats our own time column, so it is dropped; the rest is split
+  // into columns that line up from one line to the next.
+  const XRAY = /^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d(?:\.\d+)? \[(\w+)\] (?:\[(\d+)\] )?(?:([\w./-]+): )?([\s\S]*)$/;
+
+  function parse(text) {
+    if (text.startsWith('[w-vpn] ')) {
+      const msg = text.slice(8);
+      return { lvl: /failed|error|cannot|can't/i.test(msg) ? 'err' : 'app', tag: 'w-vpn', conn: '', mod: '', msg };
+    }
+    const m = XRAY.exec(text);
+    if (!m) return { lvl: /\berror\b|failed|rejected/i.test(text) ? 'err' : '', tag: '', conn: '', mod: '', msg: text };
+    const lvl = { Error: 'err', Warning: 'warn', Debug: 'debug' }[m[1]] || '';
+    return { lvl, tag: m[1].toLowerCase(), conn: m[2] || '', mod: m[3] || '', msg: m[4] };
   }
 
   function time(ms) {
@@ -62,8 +71,13 @@
 
 <div class="logbox mono" bind:this={box} onscroll={onScroll}>
   {#each shown as l (l.n)}
-    <div class="logline {level(l.text)}"><span class="muted">{time(l.t)}</span> {l.text}</div>
+    {@const p = parse(l.text)}
+    <div class="logline {p.lvl}">
+      <span class="log-time">{time(l.t)}</span>
+      <span class="log-lvl">{p.tag}</span>
+      <span class="log-msg">{#if p.mod}<span class="log-mod">{p.mod}{p.conn ? ` #${p.conn.slice(-4)}` : ''}</span>{/if}{p.msg}</span>
+    </div>
   {:else}
-    <div class="muted">No messages yet.</div>
+    <div class="muted pad">No messages yet.</div>
   {/each}
 </div>

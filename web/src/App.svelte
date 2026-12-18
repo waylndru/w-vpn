@@ -8,6 +8,7 @@
   import Routing from './pages/Routing.svelte';
   import Logs from './pages/Logs.svelte';
   import Settings from './pages/Settings.svelte';
+  import { startStatus, stopStatus } from './lib/status.svelte.js';
 
   const pages = [
     { id: 'servers', label: 'Servers', icon: 'M4 6h16M4 12h16M4 18h10', comp: Servers },
@@ -49,6 +50,11 @@
   });
 
   const Current = $derived(pages.find((p) => p.id === page).comp);
+
+  $effect(() => {
+    if (me?.authenticated) startStatus();
+    else stopStatus();
+  });
 </script>
 
 {#if me === null}

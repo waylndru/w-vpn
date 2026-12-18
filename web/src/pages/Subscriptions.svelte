@@ -4,6 +4,10 @@
   import { ok, fail } from '../lib/toast.svelte.js';
   import { bytes, date, ago } from '../lib/format.js';
   import Modal from '../components/Modal.svelte';
+  import Icon from '../components/Icon.svelte';
+  import ImportModal from '../components/ImportModal.svelte';
+
+  let showImport = $state(false);
 
   let subs = $state([]);
   let form = $state(null); // {id?, name, url, userAgent, autoUpdate, intervalHours}
@@ -73,7 +77,10 @@
 
 <div class="page-head">
   <h2>Subscriptions</h2>
-  <button class="primary" onclick={openNew}>+ Add subscription</button>
+  <div class="row">
+    <button class="ghost" onclick={() => (showImport = true)}><Icon name="plus" />Add keys</button>
+    <button class="primary" onclick={openNew}><Icon name="plus" />Add subscription</button>
+  </div>
 </div>
 
 {#each subs as s (s.id)}
@@ -103,7 +110,7 @@
     {#if s.total}
       <div class="usage-bar wide"><span style="width:{Math.min(100, (used / s.total) * 100)}%"></span></div>
     {/if}
-    {#if s.lastError}<div class="error-text small">⚠ {s.lastError}</div>{/if}
+    {#if s.lastError}<div class="error-text small with-icon"><Icon name="alert" size={14} />{s.lastError}</div>{/if}
     {#if s.announce}<div class="banner info small">{s.announce}</div>{/if}
   </div>
 {:else}
@@ -131,4 +138,8 @@
       <button class="primary" disabled={!form.url || saving} onclick={save}>{saving ? 'Saving…' : 'Save'}</button>
     {/snippet}
   </Modal>
+{/if}
+
+{#if showImport}
+  <ImportModal onClose={() => (showImport = false)} onDone={load} />
 {/if}

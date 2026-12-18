@@ -2,11 +2,16 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { ok, fail } from '../lib/toast.svelte.js';
-  import { bytes, speed, duration, delayClass, delayText, date, ago } from '../lib/format.js';
+  import { bytes, speed, duration, delayClass, delayText, date, ago, time } from '../lib/format.js';
   import Modal from '../components/Modal.svelte';
   import JsonEditor from '../components/JsonEditor.svelte';
+  import ImportModal from '../components/ImportModal.svelte';
+  import Icon from '../components/Icon.svelte';
+  import SpeedChart from '../components/SpeedChart.svelte';
+  import DelaySpark from '../components/DelaySpark.svelte';
+  import { live, refreshStatus } from '../lib/status.svelte.js';
 
-  let status = $state(null);
+  const status = $derived(live.status);
   let servers = $state([]);
   let selectedId = $state('');
   let subs = $state([]);
@@ -15,18 +20,11 @@
   let busy = $state(false);
 
   let showImport = $state(false);
-  let importText = $state('');
-  let importName = $state('');
-  let importing = $state(false);
 
   let editing = $state(null); // {id, name, kind, json, link}
   let menuFor = $state('');
 
-  async function loadStatus() {
-    try {
-      status = await api.get('/api/status');
-    } catch {}
-  }
+  const loadStatus = refreshStatus;
   async function loadServers() {
     try {
       const r = await api.get('/api/servers');
@@ -41,17 +39,14 @@
   }
 
   onMount(() => {
-    loadStatus();
     loadServers();
     loadSubs();
-    const t1 = setInterval(loadStatus, 2000);
     const t2 = setInterval(() => {
       if (servers.some((s) => s.testing)) loadServers();
     }, 1500);
     const close = () => (menuFor = '');
     window.addEventListener('click', close);
     return () => {
-      clearInterval(t1);
       clearInterval(t2);
       window.removeEventListener('click', close);
     };
@@ -111,35 +106,6 @@
     }
     loadSubs();
     loadServers();
-  }
-
-  async function doImport() {
-    importing = true;
-    try {
-      const r = await api.post('/api/import', { text: importText, name: importName });
-      if (r.error) {
-        fail(new Error(`Subscription added, but the update failed: ${r.error}`));
-      } else {
-        ok(`Added ${r.added} server${r.added === 1 ? '' : 's'}`);
-      }
-      if (r.errors?.length) fail(new Error(`Skipped ${r.errors.length}: ${r.errors[0]}`));
-      showImport = false;
-      importText = '';
-      importName = '';
-      await Promise.all([loadServers(), loadSubs(), loadStatus()]);
-    } catch (e) {
-      fail(e);
-    } finally {
-      importing = false;
-    }
-  }
-
-  async function pasteClipboard() {
-    try {
-      importText = await navigator.clipboard.readText();
-    } catch {
-      fail(new Error('The browser blocked clipboard access; paste with Ctrl+V'));
-    }
   }
 
   async function openEdit(s) {
@@ -234,15 +200,21 @@
   </div>
   {#if status?.xray?.running}
     <div class="hero-stats">
-      <div><span class="label">↓ Download</span><b>{speed(traffic?.downRate)}</b><span class="muted small">{bytes(traffic?.down)}</span></div>
-      <div><span class="label">↑ Upload</span><b>{speed(traffic?.upRate)}</b><span class="muted small">{bytes(traffic?.up)}</span></div>
-      <div><span class="label">Uptime</span><b>{duration(status.xray.startedAt)}</b><span class="muted small">Xray {status.traffic?.memoryMb ? `· ${status.traffic.memoryMb.toFixed(0)} MB` : ''}</span></div>
+      <div><span class="label"><Icon name="down" size={13} />Download</span><b>{speed(traffic?.downRate)}</b><span class="muted small">{bytes(traffic?.down)} total</span></div>
+      <div><span class="label"><Icon name="up" size={13} />Upload</span><b>{speed(traffic?.upRate)}</b><span class="muted small">{bytes(traffic?.up)} total</span></div>
+      <div><span class="label">Uptime</span><b>{duration(status.xray.startedAt)}</b><span class="muted small">since {time(status.xray.startedAt)}</span></div>
+      <div title="Load across all {status.cpu?.cores || ''} cores of the router">
+        <span class="label">Router CPU</span>
+        <b>{status.cpu?.ok ? `${status.cpu.router.toFixed(0)}%` : '—'}</b>
+        <span class="muted small">Xray {status.cpu?.ok ? `${status.cpu.xray.toFixed(0)}%` : '—'}{status.traffic?.memoryMb ? `, ${status.traffic.memoryMb.toFixed(0)} MB` : ''}</span>
+      </div>
     </div>
+    <SpeedChart />
     {#if observatory.length}
       <div class="observatory">
         <span class="label">Balancer health</span>
         {#each observatory as o}
-          <span class="chip {o.alive ? 'good' : 'bad'}">{o.tag} · {o.alive ? `${o.delay} ms` : 'down'}</span>
+          <span class="chip {o.alive ? 'good' : 'bad'}">{o.tag}: {o.alive ? `${o.delay} ms` : 'down'}</span>
         {/each}
       </div>
     {/if}
@@ -254,25 +226,22 @@
 {/if}
 
 <div class="toolbar">
-  <input class="search" placeholder="Search servers" bind:value={search} />
-  <div class="spacer"></div>
-  <button class="ghost" onclick={() => test([])} disabled={!servers.length}>Test all</button>
-  <button class="primary" onclick={() => (showImport = true)}>+ Add</button>
+  <input class="search" placeholder="Search servers" aria-label="Search servers" bind:value={search} />
 </div>
 
 {#if !servers.length && !subs.length}
   <div class="empty card">
     <h3>No servers yet</h3>
     <p class="muted">Add a subscription URL, share links (vless://, vmess://, trojan://, ss://, hy2://) or a complete Xray JSON config.</p>
-    <button class="primary" onclick={() => (showImport = true)}>+ Add servers</button>
+    <button class="primary" onclick={() => (showImport = true)}><Icon name="plus" />Add servers</button>
   </div>
 {/if}
 
 {#each groups as g (g.id)}
   <section class="group">
     <header class="group-head">
-      <button class="group-toggle" onclick={() => (collapsed[g.id] = !collapsed[g.id])}>
-        <span class="caret" class:closed={collapsed[g.id]}>▾</span>
+      <button class="group-toggle" aria-expanded={!collapsed[g.id]} onclick={() => (collapsed[g.id] = !collapsed[g.id])}>
+        <span class="caret" class:closed={collapsed[g.id]}><Icon name="chevron" /></span>
         <span class="group-name">{g.sub ? g.sub.name || g.sub.url : 'Manual'}</span>
         <span class="muted small">{g.items.length}</span>
       </button>
@@ -285,18 +254,33 @@
             <span>{bytes(u.used)} used</span>
           {/if}
           {#if g.sub.expire}<span class:error-text={g.sub.expire * 1000 < Date.now()}>until {date(g.sub.expire)}</span>{/if}
-          <span class="muted" title={g.sub.lastError || ''}>{g.sub.lastError ? '⚠ update failed' : `updated ${ago(g.sub.lastUpdate)}`}</span>
+          {#if g.sub.lastError}
+            <span class="warn-text with-icon" title={g.sub.lastError}><Icon name="alert" size={14} />Update failed</span>
+          {:else}
+            <span class="muted">updated {ago(g.sub.lastUpdate)}</span>
+          {/if}
         </div>
-        <button class="ghost small" onclick={() => test(g.items.map((s) => s.id))}>Test</button>
-        <button class="ghost small" onclick={() => refreshSub(g.sub)}>Update</button>
+      {:else}
+        <div class="spacer"></div>
+      {/if}
+      <button class="icon ghost-icon" onclick={() => test(g.items.map((s) => s.id))} disabled={!g.items.length} aria-label="Test delay of every server in {g.sub ? g.sub.name || 'this subscription' : 'Manual'}" title="Test delay"><Icon name="pulse" /></button>
+      {#if g.sub}
+        <button class="icon ghost-icon" onclick={() => refreshSub(g.sub)} aria-label="Update {g.sub.name || 'subscription'}" title="Update subscription"><Icon name="refresh" /></button>
       {/if}
     </header>
     {#if g.sub?.announce}<div class="banner info small">{g.sub.announce}</div>{/if}
     {#if !collapsed[g.id]}
       <div class="server-list">
         {#each g.items as s (s.id)}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="server" class:selected={s.id === selectedId} onclick={() => select(s)}>
+          <div
+            class="server"
+            class:selected={s.id === selectedId}
+            role="button"
+            tabindex="0"
+            aria-pressed={s.id === selectedId}
+            onclick={() => select(s)}
+            onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(s); } }}
+          >
             <span class="dot" class:live={s.id === selectedId && status?.enabled && status?.xray?.running}></span>
             <div class="server-main">
               <div class="server-name">{s.name}</div>
@@ -308,11 +292,12 @@
                 <span class="addr">{s.address}{s.port ? `:${s.port}` : ''}</span>
               </div>
             </div>
+            <DelaySpark history={s.history} />
             <button class="delay {delayClass(s.delay)}" onclick={(e) => { e.stopPropagation(); test([s.id]); }} title="Test delay">
               {#if s.testing}<span class="spinner small"></span>{:else}{delayText(s.delay)}{/if}
             </button>
             <div class="menu-wrap">
-              <button class="icon" aria-label="More" onclick={(e) => { e.stopPropagation(); menuFor = menuFor === s.id ? '' : s.id; }}>⋯</button>
+              <button class="icon" aria-label="More actions for {s.name}" aria-expanded={menuFor === s.id} onclick={(e) => { e.stopPropagation(); menuFor = menuFor === s.id ? '' : s.id; }}><Icon name="more" size={18} /></button>
               {#if menuFor === s.id}
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                 <div class="menu" onclick={(e) => { e.stopPropagation(); menuFor = ''; }}>
@@ -332,22 +317,7 @@
 {/each}
 
 {#if showImport}
-  <Modal title="Add servers" onClose={() => (showImport = false)}>
-    <p class="muted small">
-      Paste a subscription URL, one or more share links, or an Xray JSON config (a single config or an array, as Remnawave serves it).
-    </p>
-    <textarea class="mono" rows="10" spellcheck="false" bind:value={importText} placeholder="https://sub.example.com/abc…&#10;vless://…&#10;&#123; &quot;outbounds&quot;: [ … ] &#125;"></textarea>
-    <label class="mt">
-      Name <span class="muted">(optional)</span>
-      <input bind:value={importName} placeholder="Taken from the subscription or link" />
-    </label>
-    {#snippet footer()}
-      <button class="ghost" onclick={pasteClipboard}>Paste from clipboard</button>
-      <div class="spacer"></div>
-      <button class="ghost" onclick={() => (showImport = false)}>Cancel</button>
-      <button class="primary" disabled={!importText.trim() || importing} onclick={doImport}>{importing ? 'Adding…' : 'Add'}</button>
-    {/snippet}
-  </Modal>
+  <ImportModal onClose={() => (showImport = false)} onDone={() => Promise.all([loadServers(), loadSubs(), loadStatus()])} />
 {/if}
 
 {#if editing}

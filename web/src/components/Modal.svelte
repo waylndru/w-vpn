@@ -1,4 +1,5 @@
 <script>
+  import Icon from './Icon.svelte';
   let { title, onClose, wide = false, children, footer } = $props();
 
   function onKey(e) {
@@ -14,7 +15,7 @@
   <div class="modal" class:wide onclick={(e) => e.stopPropagation()}>
     <header>
       <h3>{title}</h3>
-      <button class="icon" onclick={onClose} aria-label="Close">✕</button>
+      <button class="icon" onclick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
     </header>
     <div class="modal-body">
       {@render children()}

@@ -13,8 +13,10 @@ goes out through Xray — for one device, a list of sites, or the whole home.
   only the template's local inbounds are swapped for the TUN, and the rules that named them are moved to it.
 - **Built-in TUN**: Xray's own TUN inbound takes the traffic the router sends in — TCP, UDP and ping. No
   tun2socks, no extra process.
-- Delay tests, auto-updated subscriptions with traffic and expiry, User-Agent and HWID headers, optional DNS
-  server and SOCKS/HTTP proxy for the LAN, live logs and backups.
+- Delay tests with a history of the last 16 results per server, auto-updated subscriptions with traffic and expiry,
+  User-Agent and HWID headers, optional DNS server and SOCKS/HTTP proxy for the LAN, live logs and backups.
+- Status at a glance: live speed chart for the last 5 minutes, traffic totals, uptime, and the load Xray and the
+  router's CPU are under. The UI works on a phone too.
 
 Image: [`waylnd/w-vpn-mikrotik`](https://hub.docker.com/r/waylnd/w-vpn-mikrotik) — `linux/arm64`
 (hAP ax², hAP ax³, RB5009, CCR2004…), `linux/arm/v7`, `linux/amd64` (CHR).

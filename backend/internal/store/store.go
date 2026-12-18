@@ -33,6 +33,21 @@ type Server struct {
 	Port      int             `json:"port,omitempty"`
 	Delay     int             `json:"delay"` // ms; 0 = not tested, -1 = failed
 	TestedAt  int64           `json:"testedAt,omitempty"`
+	// History holds the last delay results, oldest first, in the same units as Delay.
+	History []int `json:"history,omitempty"`
+}
+
+// HistoryLen is how many delay results a server keeps.
+const HistoryLen = 16
+
+// AddDelay records a test result as the current delay and in the history.
+func (s *Server) AddDelay(ms int, at int64) {
+	s.Delay = ms
+	s.TestedAt = at
+	s.History = append(s.History, ms)
+	if n := len(s.History); n > HistoryLen {
+		s.History = append([]int(nil), s.History[n-HistoryLen:]...)
+	}
 }
 
 type Subscription struct {

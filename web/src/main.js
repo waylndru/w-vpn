@@ -1,4 +1,5 @@
 import { mount } from 'svelte';
+import '@fontsource-variable/onest';
 import './style.css';
 import App from './App.svelte';
 

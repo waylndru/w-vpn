@@ -50,6 +50,15 @@ export function date(unix) {
   });
 }
 
+export function time(unix) {
+  if (!unix) return '';
+  const d = new Date(unix * 1000);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
 export function delayClass(d) {
   if (!d) return 'muted';
   if (d < 0) return 'bad';

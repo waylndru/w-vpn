@@ -39,6 +39,7 @@ type Server struct {
 	subMu   sync.Mutex
 
 	stats *statsPoller
+	cpu   cpuSampler
 }
 
 func New(version string, st *store.Store, env xray.Env, mgr *xray.Manager, ns *netsetup.Setup,
@@ -60,6 +61,7 @@ func (s *Server) Start(ctx context.Context) {
 		}
 	}()
 	go s.stats.run(ctx, func() bool { return s.mgr.Status().Running })
+	go s.sampleCPU(ctx)
 	go s.subLoop(ctx)
 }
 
@@ -168,7 +170,21 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"selected":    selected,
 		"traffic":     s.stats.snapshot(),
 		"defaultPass": st.Auth.Default,
+		"cpu":         s.cpu.snapshot(),
 	})
+}
+
+func (s *Server) sampleCPU(ctx context.Context) {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	for {
+		s.cpu.sample(s.mgr.Status().Pid)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
@@ -328,6 +344,7 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request) {
 				srv.Link = ""
 			}
 			srv.Delay = 0
+			srv.History = nil
 		}
 		selected = st.SelectedID == id
 		return nil
@@ -420,8 +437,7 @@ func (s *Server) handleTest(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = s.store.Update(func(cur *store.State) error {
 			if srv, _ := cur.Server(id); srv != nil {
-				srv.Delay = d
-				srv.TestedAt = time.Now().Unix()
+				srv.AddDelay(d, time.Now().Unix())
 			}
 			return nil
 		})
@@ -645,7 +661,7 @@ func (s *Server) refreshSub(ctx context.Context, id string) (int, error) {
 			key := fmt.Sprintf("%s\x00%d", srv.Name, newSeen[srv.Name])
 			if prev, ok := old[key]; ok {
 				srv.ID = prev.ID
-				srv.Delay, srv.TestedAt = prev.Delay, prev.TestedAt
+				srv.Delay, srv.TestedAt, srv.History = prev.Delay, prev.TestedAt, prev.History
 				if prev.ID == cur.SelectedID && !sameServer(prev, srv) {
 					reapply = true
 				}

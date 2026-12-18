@@ -1,4 +1,5 @@
 <script>
+  import Icon from './Icon.svelte';
   // A plain textarea for JSON with validation and formatting. Tabs indent
   // instead of leaving the field.
   let { value = $bindable(''), rows = 18, readonly = false } = $props();
@@ -34,7 +35,7 @@
   <textarea class="mono" spellcheck="false" {rows} {readonly} bind:value onkeydown={onKey}></textarea>
   <div class="json-bar">
     {#if error}
-      <span class="error-text small">⚠ {error}</span>
+      <span class="error-text small with-icon"><Icon name="alert" size={14} />{error}</span>
     {:else if value.trim()}
       <span class="ok-text small">✓ valid JSON</span>
     {/if}

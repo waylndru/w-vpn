@@ -80,6 +80,7 @@ type Status struct {
 	Running   bool   `json:"running"`
 	StartedAt int64  `json:"startedAt,omitempty"`
 	LastError string `json:"lastError,omitempty"`
+	Pid       int    `json:"-"`
 }
 
 func (m *Manager) Status() Status {
@@ -88,6 +89,9 @@ func (m *Manager) Status() Status {
 	s := Status{Running: m.cmd != nil, LastError: m.lastErr}
 	if s.Running {
 		s.StartedAt = m.startedAt.Unix()
+		if m.cmd.Process != nil {
+			s.Pid = m.cmd.Process.Pid
+		}
 	}
 	return s
 }
