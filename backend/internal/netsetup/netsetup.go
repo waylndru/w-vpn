@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	Table    = "100"
-	RulePref = "100"
+	Table     = "100"
+	RulePref  = "100"
+	LocalPref = "99"
 )
 
 type Setup struct {
@@ -80,11 +81,20 @@ func (s *Setup) Prepare() error {
 		}
 	}
 	for _, fam := range []string{"-4", "-6"} {
-		// drop our old rule, if a restart left one
-		for i := 0; i < 5; i++ {
-			if _, err := run(fam, "rule", "del", "pref", RulePref); err != nil {
-				break
+		// drop our old rules, if a restart left them
+		for _, pref := range []string{LocalPref, RulePref} {
+			for i := 0; i < 5; i++ {
+				if _, err := run(fam, "rule", "del", "pref", pref); err != nil {
+					break
+				}
 			}
+		}
+		// Packets for the container itself (web UI, DNS replies, ARP) must be
+		// delivered locally before our rule steers the rest into the TUN.
+		// Docker keeps "lookup local" at pref 0, but RouterOS containers have
+		// it at 200, after our rule; so we put our own copy in front.
+		if _, err := run(fam, "rule", "add", "lookup", "local", "pref", LocalPref); err != nil && fam == "-4" {
+			return err
 		}
 		if _, err := run(fam, "rule", "add", "iif", s.LanIface, "lookup", Table, "pref", RulePref); err != nil {
 			if fam == "-4" {
