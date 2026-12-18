@@ -3,6 +3,8 @@
   import { api, setUnauthorizedHandler } from './lib/api.js';
   import { toasts } from './lib/toast.svelte.js';
   import Login from './pages/Login.svelte';
+  import ArrowField from './components/ArrowField.svelte';
+  import { theme } from './lib/theme.svelte.js';
   import Servers from './pages/Servers.svelte';
   import Subscriptions from './pages/Subscriptions.svelte';
   import Routing from './pages/Routing.svelte';
@@ -60,6 +62,10 @@
     else stopStatus();
   });
 </script>
+
+{#key theme.current}
+  <ArrowField mode={theme.current === 'light' ? 'weave' : 'flight'} />
+{/key}
 
 {#if me === null}
   <div class="center-screen"><div class="spinner"></div></div>

@@ -1,39 +1,46 @@
 :root {
-  /* dark glass over a quiet, low-contrast background */
-  --bg: #0b1116;
+  /* the logo's blues: navy ground, mid blue, light blue as the accent */
+  --bg: #060d1a;
+  --logo-navy: 19 63 120;   /* #133f78 */
+  --logo-mid: 31 95 174;    /* #1f5fae */
+  --logo-light: 74 163 234; /* #4aa3ea */
   --bg2: rgb(0 0 0 / 0.24);           /* wells: inputs, tiles, delay pills */
-  --card: rgb(255 255 255 / 0.025);   /* glass */
+  --card: rgb(255 255 255 / 0.01);    /* glass: almost clear, the backdrop shows through */
   --card2: rgb(255 255 255 / 0.08);   /* raised on glass: hover, buttons */
   --line: rgb(255 255 255 / 0.09);
-  --text: #eef4f6;
-  --muted: #9aabb4;
-  --accent: #46d6c8;
-  --accent2: #138f84;
+  --text: #eef3fa;
+  --muted: #98a8bf;
+  --accent: rgb(var(--logo-light));
+  --accent2: rgb(var(--logo-mid));
   --good: #5ee39a;
   --warn: #f2c14e;
   --bad: #ff6b6b;
-  --on-accent: #04211e;     /* text on a filled accent */
-  --accent-hover: #7ae8dd;
-  --accent-line: rgb(70 214 200 / 0.3);   /* borders tinted by the accent */
-  --accent-wash: rgb(70 214 200 / 0.12);  /* the selected row */
+  --on-accent: #041631;     /* text on a filled accent */
+  --accent-hover: #7cc0f4;
+  --accent-line: rgb(var(--logo-light) / 0.3);   /* borders tinted by the accent */
+  --accent-wash: rgb(var(--logo-light) / 0.12);  /* the selected row */
   --good-line: rgb(94 227 154 / 0.3);
   --bad-line: rgb(255 107 107 / 0.3);
   --warn-line: rgb(242 193 78 / 0.3);
   --warn-wash: rgb(242 193 78 / 0.08);
-  --info-line: rgb(70 180 214 / 0.3);
-  --info-wash: rgb(70 180 214 / 0.08);
+  --info-line: rgb(120 150 240 / 0.3);
+  --info-wash: rgb(120 150 240 / 0.08);
   --series-up: #b9a2ff;     /* upload, next to the accent's download */
   --log-err: #ff8a80;
   --log-warn: #e3b341;
-  --log-app: #7ee0d8;
+  --log-app: #8cc6f3;
   --shadow: 0 18px 44px -12px rgb(0 0 0 / 0.75);
-  --glass-blur: blur(10px) saturate(160%);
-  /* thick glass: a bright top lip, light pooling inside the top edge, a darker bottom */
+  --glass-blur: blur(5px) saturate(185%) brightness(1.06);
+  /* liquid glass: a bright top lip, light pooling along every edge as in a thick
+     rounded slab, a soft darker belly, and a faint lit bottom lip */
   --glass-rim:
-    inset 0 1px 0 rgb(255 255 255 / 0.2),
-    inset 0 12px 24px -16px rgb(255 255 255 / 0.12),
-    inset 0 -14px 26px -18px rgb(0 0 0 / 0.3),
-    inset 0 -1px 0 rgb(255 255 255 / 0.04);
+    inset 0 1px 0 rgb(255 255 255 / 0.32),
+    inset 1px 0 0 rgb(255 255 255 / 0.08),
+    inset -1px 0 0 rgb(255 255 255 / 0.05),
+    inset 0 0 22px rgb(255 255 255 / 0.045),
+    inset 0 14px 26px -18px rgb(255 255 255 / 0.16),
+    inset 0 -16px 28px -20px rgb(0 0 0 / 0.28),
+    inset 0 -1px 0 rgb(255 255 255 / 0.1);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
   /* three radii: controls inside cards, cards and lists, windows */
   --r-1: 10px;
@@ -66,16 +73,16 @@ body {
   margin: 0; min-height: 100vh;
   /* two faint, wide pools of light give the glass something to blur, without hot spots */
   background:
-    radial-gradient(1400px 800px at 75% -15%, rgb(70 214 200 / 0.07), transparent 65%),
-    radial-gradient(1100px 700px at -10% 110%, rgb(70 120 170 / 0.06), transparent 65%),
+    radial-gradient(1400px 800px at 75% -15%, rgb(var(--logo-light) / 0.07), transparent 65%),
+    radial-gradient(1100px 700px at -10% 110%, rgb(var(--logo-mid) / 0.08), transparent 65%),
     var(--bg);
   background-attachment: fixed;
 }
-option { background: #0e151c; color: var(--text); }
+option { background: #0b1626; color: var(--text); }
 
 /* ---------- glass: every floating surface shares one recipe */
 .card, .sidebar, .group, .modal, .menu, .toast {
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.045), var(--card));
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.035), var(--card) 45%, rgb(255 255 255 / 0.02));
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--line);
@@ -87,12 +94,12 @@ option { background: #0e151c; color: var(--text); }
   /* the sheen: light caught in the glass near its top-left corner, behind the content */
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
   background:
-    radial-gradient(120% 70% at 15% -20%, rgb(255 255 255 / 0.06), transparent 55%),
-    radial-gradient(80% 50% at 100% 120%, rgb(70 214 200 / 0.05), transparent 60%);
+    radial-gradient(120% 70% at 15% -20%, rgb(255 255 255 / 0.09), transparent 55%),
+    radial-gradient(80% 50% at 100% 120%, rgb(var(--logo-light) / 0.05), transparent 60%);
 }
 .card::before, .sidebar::before, .group::before, .modal::before {
   content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
-  background: linear-gradient(135deg, rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.06) 35%, transparent 60%, rgb(255 255 255 / 0.16));
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.08) 30%, transparent 55%, rgb(255 255 255 / 0.22));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -178,8 +185,8 @@ button, .button {
 button:disabled { opacity: 0.45; cursor: default; }
 /* every button gives under the finger */
 button:active:not(:disabled) { transform: scale(0.97); }
-button.primary { background: linear-gradient(180deg, #8ff3e8, var(--accent)); color: var(--on-accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), 0 2px 8px -4px rgb(70 214 200 / 0.4); }
-button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #b0fbf3, var(--accent-hover)); }
+button.primary { background: linear-gradient(180deg, #a6d5fa, var(--accent)); color: var(--on-accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), 0 2px 8px -4px rgb(var(--logo-light) / 0.4); }
+button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #c4e4fc, var(--accent-hover)); }
 button.primary > svg, button.ghost > svg { margin-left: -3px; }
 button.ghost, .button.ghost { background: transparent; border-color: var(--line); }
 button.ghost:hover:not(:disabled), .button.ghost:hover { border-color: var(--accent); text-decoration: none; }
@@ -226,7 +233,7 @@ button.beating svg { animation: beat 1s var(--ease) infinite; color: var(--accen
 .logo {
   width: 34px; height: 34px; border-radius: var(--r-1); display: grid; place-items: center;
   font-weight: 700; color: var(--on-accent);
-  background: radial-gradient(circle at 30% 25%, #b5fff6, var(--accent) 55%, var(--accent2));
+  background: radial-gradient(circle at 30% 25%, #cfe8ff, var(--accent) 55%, var(--accent2));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 6px 16px -6px var(--accent);
 }
 .brand-name { font-weight: 700; font-size: 16px; }
@@ -264,7 +271,7 @@ nav a.active svg { color: var(--accent); }
 
 /* ---------- hero */
 .hero { --hero-pad: 20px; padding: var(--hero-pad); transition: box-shadow var(--t-slow) var(--ease); }
-.hero.on { box-shadow: var(--glass-rim), var(--shadow), 0 20px 60px -30px rgb(70 214 200 / 0.45); }
+.hero.on { box-shadow: var(--glass-rim), var(--shadow), 0 20px 60px -30px rgb(var(--logo-light) / 0.45); }
 .hero-main { display: flex; align-items: center; gap: 18px; }
 .power {
   width: 80px; height: 80px; border-radius: 50%; padding: 0; flex-shrink: 0; border: 0; color: var(--muted);
@@ -286,14 +293,14 @@ nav a.active svg { color: var(--accent); }
 @keyframes ring-sweep { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes ring-close { 0% { stroke-dasharray: 70 225; opacity: 1; } 45% { stroke-dasharray: 295 0; opacity: 1; } 100% { stroke-dasharray: 295 0; opacity: 0; } }
 /* one soft bloom of light when the connection comes up */
-.power::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgb(70 214 200 / 0.55), transparent 70%); }
+.power::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgb(var(--logo-light) / 0.55), transparent 70%); }
 .connected-now .power::after { animation: bloom 1s var(--ease) both; }
 @keyframes bloom { from { transform: scale(0.8); opacity: 0.9; } to { transform: scale(2.1); opacity: 0; } }
 .power:hover:not(:disabled) { color: var(--text); }
 .power.on {
   color: var(--on-accent);
   background: radial-gradient(circle at 50% 28%, #c9fff8, var(--accent) 60%, var(--accent2));
-  box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.65), inset 0 -10px 20px rgb(0 60 55 / 0.5), 0 0 0 6px rgb(70 214 200 / 0.12), 0 0 40px -6px var(--accent);
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.65), inset 0 -10px 20px rgb(0 60 55 / 0.5), 0 0 0 6px rgb(var(--logo-light) / 0.12), 0 0 40px -6px var(--accent);
 }
 .hero-text { min-width: 0; }
 .hero-state { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -0.01em; }
@@ -372,8 +379,14 @@ nav .lens { background: var(--card2); box-shadow: inset 0 1px 0 rgb(255 255 255 
 @keyframes ping { from { transform: scale(1); opacity: 0.7; } to { transform: scale(3.2); opacity: 0; } }
 /* a new page settles in */
 /* backwards, not both: a transform left in effect would trap the fixed modals inside the page */
-.page-enter { animation: page-in var(--t-mid) var(--ease) backwards; }
-@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
+/* The page slides in; the fade is on the glass panels themselves, never on
+   a box around them: under a fading ancestor Chrome's backdrop-filter sees
+   nothing behind it, and each panel flashes black before it turns blue. */
+.page-enter { animation: page-rise var(--t-mid) var(--ease) backwards; }
+.page-enter :is(.card, .group),
+.page-enter > :not(:has(.card, .group)) { animation: page-fade var(--t-mid) var(--ease) backwards; }
+@keyframes page-rise { from { transform: translateY(6px); } }
+@keyframes page-fade { from { opacity: 0; } }
 .delay { background: var(--bg2); border-radius: 999px; min-width: 78px; min-height: var(--control-h-sm); padding: 0 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .delay.good { color: var(--good); }
 .delay.warn { color: var(--warn); }
@@ -499,4 +512,106 @@ pre.code {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/* two or three choices side by side: a well with the chosen one raised */
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-1); background: var(--bg2); border: 1px solid var(--line); }
+.seg button { height: var(--control-h-sm); padding: 0 12px; border: 0; background: transparent; color: var(--muted); border-radius: calc(var(--r-1) - 3px); }
+.seg button.on { background: var(--card2); color: var(--text); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 2px 6px -3px rgb(0 0 0 / 0.4); }
+
+/* ======================================================================
+   Light theme: white ground, the logo's blues, and clear glass with no tint
+   of its own, as on a phone's liquid glass. The dark theme above stays the
+   base; this only overrides. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f9fe;
+  --bg2: rgb(16 42 84 / 0.05);
+  --card: rgb(255 255 255 / 0.16);
+  --card2: rgb(255 255 255 / 0.6);
+  --line: rgb(16 42 84 / 0.1);
+  --text: #0c1a2e;
+  --muted: #586a82;
+  --accent: #1f6fd1;
+  --accent2: rgb(var(--logo-mid));
+  --on-accent: #ffffff;
+  --accent-hover: #3a86e0;
+  --accent-line: rgb(31 111 209 / 0.3);
+  --accent-wash: rgb(31 111 209 / 0.1);
+  --good: #179a4b;
+  --warn: #b7791f;
+  --bad: #d93a3a;
+  --good-line: rgb(23 154 75 / 0.3);
+  --bad-line: rgb(217 58 58 / 0.3);
+  --warn-line: rgb(183 121 31 / 0.35);
+  --warn-wash: rgb(242 193 78 / 0.14);
+  --info-line: rgb(31 111 209 / 0.3);
+  --info-wash: rgb(31 111 209 / 0.07);
+  --series-up: #7b5ce0;
+  --log-err: #cf3a32;
+  --log-warn: #a66a00;
+  --log-app: #1f6fd1;
+  --shadow: 0 14px 34px -16px rgb(16 42 84 / 0.28);
+  /* clear: a soft blur and a little more colour, no fill of its own */
+  --glass-blur: blur(6px) saturate(190%);
+  /* the edges do the work: a bright lip all round, light pooling inside the
+     rim, and a hairline of shade so white glass still shows on white */
+  --glass-rim:
+    inset 0 1px 0 rgb(255 255 255 / 0.95),
+    inset 0 -1px 0 rgb(255 255 255 / 0.6),
+    inset 0 0 0 1px rgb(255 255 255 / 0.35),
+    inset 0 0 24px rgb(255 255 255 / 0.35),
+    0 0 0 0.5px rgb(16 42 84 / 0.12);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+:root[data-theme='light'] body { background: var(--bg); }
+:root[data-theme='light'] option { background: #fff; }
+:root[data-theme='light'] :is(.card, .sidebar, .group, .modal, .menu, .toast) {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.06) 50%, rgb(255 255 255 / 0.16));
+  border-color: rgb(255 255 255 / 0.55);
+}
+:root[data-theme='light'] :is(.card, .sidebar, .group, .modal)::after {
+  background: radial-gradient(120% 70% at 15% -20%, rgb(255 255 255 / 0.4), transparent 55%);
+}
+:root[data-theme='light'] :is(.card, .sidebar, .group, .modal)::before {
+  background: linear-gradient(135deg, rgb(255 255 255 / 1), rgb(255 255 255 / 0.3) 30%, rgb(255 255 255 / 0.1) 55%, rgb(255 255 255 / 0.8));
+}
+:root[data-theme='light'] input[type='checkbox'] { border-color: rgb(16 42 84 / 0.22); box-shadow: inset 0 1px 2px rgb(16 42 84 / 0.12); }
+:root[data-theme='light'] input[type='checkbox']:checked { border-color: var(--accent); }
+:root[data-theme='light'] button.primary {
+  background: linear-gradient(180deg, #4d95ea, var(--accent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 4px 12px -6px rgb(31 111 209 / 0.6);
+}
+:root[data-theme='light'] button.primary:hover:not(:disabled) { background: linear-gradient(180deg, #6aa8ef, var(--accent-hover)); }
+:root[data-theme='light'] .shimmer { background: linear-gradient(90deg, var(--bg2) 0%, rgb(255 255 255 / 0.95) 50%, var(--bg2) 100%) 0 0 / 200% 100%; }
+:root[data-theme='light'] .logo { color: #fff; background: radial-gradient(circle at 30% 25%, #8cc6f3, rgb(var(--logo-light)) 45%, rgb(var(--logo-mid))); }
+/* the power button: a white glass bead off, the logo's blue on */
+:root[data-theme='light'] .power {
+  background: radial-gradient(circle at 50% 30%, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.55));
+  box-shadow: inset 0 1px 0 #fff, inset 0 -8px 18px rgb(16 42 84 / 0.08), 0 10px 28px -12px rgb(16 42 84 / 0.4), 0 0 0 0.5px rgb(16 42 84 / 0.12);
+}
+:root[data-theme='light'] .power.on {
+  background: radial-gradient(circle at 50% 28%, #9fd0f7, rgb(var(--logo-light)) 55%, rgb(var(--logo-mid)));
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.7), inset 0 -10px 20px rgb(10 40 90 / 0.35), 0 0 0 6px rgb(var(--logo-light) / 0.18), 0 0 40px -6px rgb(var(--logo-light));
+}
+:root[data-theme='light'] .hero-stats > div { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7); }
+:root[data-theme='light'] nav .lens,
+:root[data-theme='light'] .server-list .lens::before {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.85), rgb(255 255 255 / 0.55));
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgb(16 42 84 / 0.1), 0 6px 16px -10px rgb(16 42 84 / 0.35);
+}
+:root[data-theme='light'] .menu { background: rgb(255 255 255 / 0.82); }
+:root[data-theme='light'] .modal { background: rgb(255 255 255 / 0.72); }
+:root[data-theme='light'] .toast { background: rgb(255 255 255 / 0.85); }
+:root[data-theme='light'] .backdrop { background: rgb(16 30 54 / 0.22); }
+:root[data-theme='light'] .logbox { background: rgb(255 255 255 / 0.72); color: #23354d; }
+:root[data-theme='light'] .logline:nth-child(even) { background: rgb(16 42 84 / 0.03); }
+:root[data-theme='light'] .logline:hover { background: rgb(16 42 84 / 0.06); }
+:root[data-theme='light'] :is(.log-time, .log-lvl) { color: #7d8ca0; }
+:root[data-theme='light'] .log-mod { color: #5c7390; }
+:root[data-theme='light'] .logline.debug .log-msg { color: #6b7c90; }
+@media (max-width: 760px) {
+  :root[data-theme='light'] .sidebar { box-shadow: var(--glass-rim), 0 8px 28px -8px rgb(16 42 84 / 0.35); }
+  :root[data-theme='light'] .sidebar::before { background: linear-gradient(180deg, #fff, rgb(255 255 255 / 0.4) 50%, rgb(255 255 255 / 0.7)); }
+  :root[data-theme='light'] .sidebar::after { background: linear-gradient(180deg, rgb(255 255 255 / 0.4), transparent 60%); }
 }

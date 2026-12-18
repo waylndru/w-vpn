@@ -6,6 +6,7 @@
   import Modal from '../components/Modal.svelte';
   import JsonEditor from '../components/JsonEditor.svelte';
   import XrayCore from '../components/XrayCore.svelte';
+  import { theme, setTheme } from '../lib/theme.svelte.js';
 
   let s = $state(null);
   let system = $state(null);
@@ -205,6 +206,18 @@
     </div>
   </section>
 {/if}
+
+<section class="card">
+  <div class="section-head">
+    <h3>Appearance</h3>
+    <div class="seg" role="radiogroup" aria-label="Theme">
+      {#each [['light', 'Light'], ['dark', 'Dark']] as [id, label]}
+        <button role="radio" aria-checked={theme.current === id} class:on={theme.current === id} onclick={() => setTheme(id)}>{label}</button>
+      {/each}
+    </div>
+  </div>
+  <p class="muted small">Kept in this browser only.</p>
+</section>
 
 <section class="card">
   <div class="section-head">
