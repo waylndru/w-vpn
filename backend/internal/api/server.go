@@ -111,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	api := http.NewServeMux()
 
 	api.HandleFunc("GET /api/status", s.handleStatus)
+	api.HandleFunc("GET /api/traffic/history", s.handleTrafficHistory)
 	api.HandleFunc("POST /api/connect", s.handleConnect)
 	api.HandleFunc("GET /api/servers", s.handleServers)
 	api.HandleFunc("POST /api/import", s.handleImport)
@@ -190,6 +191,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		// the outbounds the balancer picks now, as Xray reports it
 		"balancerPick": s.pick.get(s.env, srv, pid),
 	})
+}
+
+// handleTrafficHistory gives the speed chart its last 5 minutes at once;
+// now is the server's clock, so the page can place samples on its own.
+func (s *Server) handleTrafficHistory(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{"now": time.Now().UnixMilli(), "samples": s.stats.history()})
 }
 
 func (s *Server) sampleCPU(ctx context.Context) {

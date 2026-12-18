@@ -6,7 +6,7 @@
 // collapses and re-opens the whole status card. So a restart the user asked
 // for (up to 4 s), or a drop seen for under 1.5 s, still reads as running.
 import { api } from './api.js';
-import { addSample, clearSamples } from './speedHistory.svelte.js';
+import { addSample, clearSamples, replaceSamples } from './speedHistory.svelte.js';
 
 const SWITCH_MS = 4000;
 const GRACE_MS = 1500;
@@ -46,16 +46,31 @@ export function markSwitching() {
   for (const t of [500, 1000, 1600, 2400, 3300]) setTimeout(refreshStatus, t);
 }
 
+// The speed chart's last 5 minutes from the server, whole: on start and on
+// coming back to the tab, when what the page gathered itself has holes.
+async function loadHistory() {
+  try {
+    const h = await api.get('/api/traffic/history');
+    if (live.running) replaceSamples(h.samples || [], h.now);
+  } catch {}
+}
+
+function onVisible() {
+  if (!document.hidden) refreshStatus().then(loadHistory);
+}
+
 let timer = 0;
 export function startStatus() {
   if (timer) return;
-  refreshStatus();
+  refreshStatus().then(loadHistory);
   timer = setInterval(refreshStatus, 2000);
+  document.addEventListener('visibilitychange', onVisible);
 }
 
 export function stopStatus() {
   clearInterval(timer);
   timer = 0;
+  document.removeEventListener('visibilitychange', onVisible);
   live.status = null;
   live.running = false;
 }

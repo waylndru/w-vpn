@@ -17,6 +17,25 @@ type statsPoller struct {
 	snap trafficSnapshot
 	prev map[string]int64
 	at   time.Time
+	hist []speedSample // the last historyWindow of total speed, oldest first
+}
+
+// historyWindow is what the speed chart shows. Kept here, in memory, so the
+// chart is whole however rarely the page polled: a browser tab in the
+// background is woken about once a minute.
+const historyWindow = 5 * time.Minute
+
+type speedSample struct {
+	T    int64 `json:"t"` // unix ms
+	Down int64 `json:"down"`
+	Up   int64 `json:"up"`
+}
+
+// history returns the kept samples, oldest first.
+func (p *statsPoller) history() []speedSample {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]speedSample(nil), p.hist...)
 }
 
 type counter struct {
@@ -121,4 +140,17 @@ func (p *statsPoller) poll(client *http.Client) {
 	}
 	snap.MemoryMB = float64(vars.Memstats.Sys) / (1 << 20)
 	p.snap = snap
+	if !first {
+		p.addSample(now, snap.Total.DownRate, snap.Total.UpRate)
+	}
+}
+
+func (p *statsPoller) addSample(at time.Time, down, up int64) {
+	p.hist = append(p.hist, speedSample{T: at.UnixMilli(), Down: down, Up: up})
+	cut := at.Add(-historyWindow).UnixMilli()
+	i := 0
+	for i < len(p.hist) && p.hist[i].T < cut {
+		i++
+	}
+	p.hist = p.hist[i:]
 }

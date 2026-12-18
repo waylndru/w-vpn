@@ -14,3 +14,12 @@ export function addSample(down, up) {
 export function clearSamples() {
   speedHistory.samples.length = 0;
 }
+
+// Puts the server's own record in place of what this page collected: the
+// server samples every 2 s whatever the page does, while a page in a
+// background tab is polled about once a minute. `now` is the server's clock
+// at the time of the answer, so the samples land right on this one.
+export function replaceSamples(samples, now) {
+  const shift = Date.now() - now;
+  speedHistory.samples = samples.map((x) => ({ t: x.t + shift, down: x.down || 0, up: x.up || 0 }));
+}
