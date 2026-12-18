@@ -171,7 +171,7 @@ func TestXrayAcceptsConfigs(t *testing.T) {
 	if bin == "" {
 		t.Skip("XRAY_BIN not set")
 	}
-	env := Env{Bin: bin, RunDir: t.TempDir(), AssetDir: filepath.Dir(bin)}
+	env := NewEnv(bin, t.TempDir(), filepath.Dir(bin))
 	servers := map[string]*store.Server{"rw-template": mustServer(t, rwTemplate)}
 	for name, link := range map[string]string{
 		"vless-reality": "vless://b831381d-6324-4d53-ad4f-8cda48b30811@example.com:443?type=tcp&security=reality&pbk=Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw&fp=chrome&sni=www.example.org&sid=6ba85179e30d4fc2&flow=xtls-rprx-vision#r",

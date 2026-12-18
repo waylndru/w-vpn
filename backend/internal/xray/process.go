@@ -13,18 +13,44 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Paths and environment shared by the main instance and test instances.
+// Copies of an Env share the binary, so switching the Xray version (SetBin)
+// reaches every user of it.
 type Env struct {
-	Bin      string // xray binary
+	bin      *atomic.Pointer[string]
 	RunDir   string // where configs are written
 	AssetDir string // geoip.dat / geosite.dat
 }
 
+func NewEnv(bin, runDir, assetDir string) Env {
+	e := Env{RunDir: runDir, AssetDir: assetDir}
+	return e.WithBin(bin)
+}
+
+// WithBin is a copy of the Env with its own binary, not shared with e.
+func (e Env) WithBin(bin string) Env {
+	e.bin = new(atomic.Pointer[string])
+	e.bin.Store(&bin)
+	return e
+}
+
+// Bin is the xray binary.
+func (e Env) Bin() string {
+	if e.bin == nil {
+		return ""
+	}
+	return *e.bin.Load()
+}
+
+// SetBin switches the binary for this Env and every copy of it.
+func (e Env) SetBin(bin string) { e.bin.Store(&bin) }
+
 func (e Env) cmd(ctx context.Context, args ...string) *exec.Cmd {
-	c := exec.CommandContext(ctx, e.Bin, args...)
+	c := exec.CommandContext(ctx, e.Bin(), args...)
 	c.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+e.AssetDir)
 	return c
 }

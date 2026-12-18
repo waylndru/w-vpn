@@ -5,6 +5,7 @@
   import { bytes, ago } from '../lib/format.js';
   import Modal from '../components/Modal.svelte';
   import JsonEditor from '../components/JsonEditor.svelte';
+  import XrayCore from '../components/XrayCore.svelte';
 
   let s = $state(null);
   let system = $state(null);
@@ -126,6 +127,8 @@
   <h2>Settings</h2>
   <button class="primary" disabled={saving || !s} onclick={save}>{saving ? 'Saving…' : 'Save'}</button>
 </div>
+
+<XrayCore onSwitched={async () => (system = await api.get('/api/system'))} />
 
 {#if s}
   <section class="card">

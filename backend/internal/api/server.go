@@ -27,6 +27,7 @@ type Server struct {
 	Version string
 	store   *store.Store
 	env     xray.Env
+	cores   *xray.Cores
 	mgr     *xray.Manager
 	net     *netsetup.Setup
 	logs    *xray.LogBuffer
@@ -42,12 +43,14 @@ type Server struct {
 	cpu   cpuSampler
 	bal   balancerCache
 	pick  balancerPick
+
+	coreNotes coreNotes
 }
 
-func New(version string, st *store.Store, env xray.Env, mgr *xray.Manager, ns *netsetup.Setup,
+func New(version string, st *store.Store, env xray.Env, cores *xray.Cores, mgr *xray.Manager, ns *netsetup.Setup,
 	logs *xray.LogBuffer, ui fs.FS) *Server {
 	return &Server{
-		Version: version, store: st, env: env, mgr: mgr, net: ns, logs: logs, ui: ui,
+		Version: version, store: st, env: env, cores: cores, mgr: mgr, net: ns, logs: logs, ui: ui,
 		client: sub.NewClient(), testing: map[string]bool{},
 		stats: newStatsPoller(),
 	}
@@ -66,6 +69,7 @@ func (s *Server) Start(ctx context.Context) {
 	go s.sampleCPU(ctx)
 	go s.autoTestLoop(ctx)
 	go s.subLoop(ctx)
+	go s.coreLoop(ctx)
 }
 
 // ensureGeo downloads the geo files on first start; Xray refuses configs
@@ -126,6 +130,9 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/config", s.handleEffectiveConfig)
 	api.HandleFunc("GET /api/system", s.handleSystem)
 	api.HandleFunc("POST /api/geo/update", s.handleGeoUpdate)
+	api.HandleFunc("GET /api/core", s.handleCore)
+	api.HandleFunc("POST /api/core/check", s.handleCoreCheck)
+	api.HandleFunc("POST /api/core/install", s.handleCoreInstall)
 	api.HandleFunc("GET /api/backup", s.handleBackup)
 	api.HandleFunc("POST /api/restore", s.handleRestore)
 	api.HandleFunc("POST /api/password", s.handlePassword)

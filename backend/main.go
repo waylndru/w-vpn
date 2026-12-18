@@ -34,11 +34,14 @@ func env(key, def string) string {
 func main() {
 	dataDir := env("WVPN_DATA", "/data")
 	listen := env("WVPN_LISTEN", ":8080")
-	xenv := xray.Env{
-		Bin:      env("WVPN_XRAY", "/usr/local/bin/xray"),
-		RunDir:   env("WVPN_RUN", "/run/w-vpn"),
-		AssetDir: filepath.Join(dataDir, "geo"),
+	// Xray versions chosen in the UI live in /data/xray; until one is, the
+	// binary in the image runs.
+	cores := &xray.Cores{Dir: filepath.Join(dataDir, "xray"), ImageBin: env("WVPN_XRAY", "/usr/local/bin/xray")}
+	if err := os.MkdirAll(cores.Dir, 0o755); err != nil {
+		log.Printf("xray dir: %v", err)
 	}
+	_, xrayBin := cores.Current()
+	xenv := xray.NewEnv(xrayBin, env("WVPN_RUN", "/run/w-vpn"), filepath.Join(dataDir, "geo"))
 
 	st, err := store.Open(dataDir, defaults)
 	if err != nil {
@@ -59,7 +62,7 @@ func main() {
 		mgr.OnStarted = ns.AttachTun
 	}
 
-	srv := api.New(version, st, xenv, mgr, ns, logs, webui.FS())
+	srv := api.New(version, st, xenv, cores, mgr, ns, logs, webui.FS())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if os.Getenv("WVPN_NO_NET") == "" {

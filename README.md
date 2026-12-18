@@ -18,6 +18,10 @@ goes out through Xray — for one device, a list of sites, or the whole home.
   SOCKS/HTTP proxy for the LAN, live logs and backups.
 - Status at a glance: live speed chart for the last 5 minutes, traffic totals, uptime, the load Xray and the
   router's CPU are under, and which servers a balancer can reach. The UI works on a phone too.
+- **Xray version switch from the UI** (Settings → Xray core): the last 5 releases or any version typed in,
+  checked against the release digest and tested with the current config before Xray restarts with it. The
+  chosen version and the one before it are kept in `/data/xray`. A newer release (checked hourly) or a newer
+  Xray in an updated image shows as "Update available" there and in the log.
 - Easy on the router's flash: Xray gets its config on stdin, and delay results stay in memory; only your own
   changes are saved.
 
