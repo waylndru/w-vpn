@@ -139,6 +139,9 @@ func defaults(s *store.State) {
 	if cfg.TestTimeout == 0 {
 		cfg.TestTimeout = 10
 	}
+	if cfg.AutoTestMinutes <= 0 {
+		cfg.AutoTestMinutes = 1
+	}
 	if cfg.GeoIPURL == "" {
 		cfg.GeoIPURL = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat"
 	}

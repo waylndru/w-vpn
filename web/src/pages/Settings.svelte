@@ -113,6 +113,13 @@
       e.target.value = '';
     }
   }
+
+  async function signOut() {
+    try {
+      await api.post('/api/logout');
+    } catch {}
+    location.reload();
+  }
 </script>
 
 <div class="page-head">
@@ -174,6 +181,9 @@
       <label class="check pt"><input type="checkbox" bind:checked={s.accessLog} /> Access log (every connection; costs CPU)</label>
       <label>Delay test URL <input bind:value={s.testUrl} /></label>
       <label>Delay test timeout, s <input type="number" class="num" bind:value={s.testTimeout} /></label>
+      <label class="check pt"><input type="checkbox" bind:checked={s.autoTest} /> Test every server in the background</label>
+      <label class="inline">every <input type="number" min="1" max="1440" class="num" bind:value={s.autoTestMinutes} disabled={!s.autoTest} /> min</label>
+      <p class="muted small">One server at a time, each in a short-lived Xray: the VPN keeps running, the router's CPU does the work.</p>
     </div>
   </section>
 
@@ -194,7 +204,11 @@
 {/if}
 
 <section class="card">
-  <h3>Account</h3>
+  <div class="section-head">
+    <h3>Account</h3>
+    <!-- the sidebar's Sign out is hidden on a phone: this one is there everywhere -->
+    <button class="ghost small" onclick={signOut}>Sign out</button>
+  </div>
   <div class="grid2">
     <label>New username <input bind:value={pw.username} placeholder="Keep current" autocomplete="username" /></label>
     <label>Current password <input type="password" bind:value={pw.current} autocomplete="current-password" /></label>

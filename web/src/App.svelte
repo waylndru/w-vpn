@@ -9,6 +9,10 @@
   import Logs from './pages/Logs.svelte';
   import Settings from './pages/Settings.svelte';
   import { startStatus, stopStatus } from './lib/status.svelte.js';
+  import { lens } from './lib/lens.js';
+  import { fly, fade } from 'svelte/transition';
+  import { flip } from 'svelte/animate';
+  import { T, m, spring } from './lib/motion.js';
 
   const pages = [
     { id: 'servers', label: 'Servers', icon: 'M4 6h16M4 12h16M4 18h10', comp: Servers },
@@ -71,9 +75,10 @@
           <div class="brand-sub">Xray for MikroTik</div>
         </div>
       </div>
-      <nav>
+      <nav use:lens={{ key: page, selector: 'a.active' }}>
+        <span class="lens" aria-hidden="true"></span>
         {#each pages as p}
-          <a href={'#/' + p.id} class:active={page === p.id}>
+          <a href={'#/' + p.id} class:active={page === p.id} aria-current={page === p.id ? 'page' : undefined}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d={p.icon} /></svg>
             <span>{p.label}</span>
           </a>
@@ -84,14 +89,16 @@
         <button class="link small" onclick={logout}>Sign out</button>
       </div>
     </aside>
-    <main class="content">
-      <Current />
-    </main>
+    {#key page}
+      <main class="content page-enter">
+        <Current />
+      </main>
+    {/key}
   </div>
 {/if}
 
 <div class="toasts">
   {#each toasts.list as t (t.id)}
-    <div class="toast {t.kind}">{t.text}</div>
+    <div class="toast {t.kind}" role="status" in:fly={m(T.slow, spring, { y: 14 })} out:fade={m(T.mid)} animate:flip={m(T.reveal)}>{t.text}</div>
   {/each}
 </div>

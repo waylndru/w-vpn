@@ -1,21 +1,49 @@
-// One status poll for the whole app: the route in the background, the
-// sidebar and the servers page all read it, and the speed chart keeps
-// filling while another page is open.
+// One status poll for the whole app: the servers page and the speed chart
+// read it, and the chart keeps filling while another page is open.
+//
+// live.running is what the UI shows, steadier than Xray itself: switching
+// servers restarts Xray for half a second, and showing that as a disconnect
+// collapses and re-opens the whole status card. So a restart the user asked
+// for (up to 4 s), or a drop seen for under 1.5 s, still reads as running.
 import { api } from './api.js';
 import { addSample, clearSamples } from './speedHistory.svelte.js';
 
-export const live = $state({ status: null });
+const SWITCH_MS = 4000;
+const GRACE_MS = 1500;
+
+export const live = $state({ status: null, running: false });
+
+let switchingUntil = 0;
+let downSince = 0;
 
 export async function refreshStatus() {
   try {
     const st = await api.get('/api/status');
+    const now = Date.now();
+    const up = !!(st.enabled && st.xray?.running);
+    let shown = up;
+    if (up) {
+      downSince = 0;
+      switchingUntil = 0;
+    } else if (st.enabled && live.running) {
+      if (!downSince) downSince = now;
+      shown = now < switchingUntil || now - downSince < GRACE_MS;
+    }
     live.status = st;
-    if (st.xray?.running) {
+    live.running = shown;
+    if (up) {
       addSample(st.traffic?.total?.downRate, st.traffic?.total?.upRate);
-    } else {
+    } else if (!shown) {
       clearSamples();
     }
   } catch {}
+}
+
+// Called when the user picks another server: hold the "running" look while
+// Xray restarts, and poll faster so the new state shows as soon as it is up.
+export function markSwitching() {
+  switchingUntil = Date.now() + SWITCH_MS;
+  for (const t of [500, 1000, 1600, 2400, 3300]) setTimeout(refreshStatus, t);
 }
 
 let timer = 0;
@@ -29,4 +57,5 @@ export function stopStatus() {
   clearInterval(timer);
   timer = 0;
   live.status = null;
+  live.running = false;
 }

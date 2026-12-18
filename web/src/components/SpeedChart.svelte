@@ -1,17 +1,48 @@
 <script>
   import { speedHistory, WINDOW_MS } from '../lib/speedHistory.svelte.js';
   import { speed } from '../lib/format.js';
+  import { Tween } from 'svelte/motion';
+  import { T, ease, ms } from '../lib/motion.js';
 
   const W = 600;
   const H = 120;
   const GAP_MS = 7000; // samples further apart than this were not polled: draw a break
+  // The chart shows the past with a delay a little longer than the 2 s poll,
+  // so each new sample is already drawn just past the right edge and slides
+  // in, instead of the line growing in jumps.
+  const LAG_MS = 2500;
 
-  let now = $state(Date.now());
+  // Paths are drawn once per sample, in a time frame fixed at mount; the
+  // window glides over them by a transform, every frame while the page is
+  // visible. Only the transform changes per frame, not the paths.
+  const T0 = Date.now();
+  let view = $state(Date.now() - LAG_MS); // the time at the right edge
   let hover = $state(null); // index into samples
 
   $effect(() => {
-    const t = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(t);
+    let raf = 0;
+    let timer = 0;
+    const smooth = ms(1) > 0;
+    const frame = () => {
+      view = Date.now() - LAG_MS;
+      raf = requestAnimationFrame(frame);
+    };
+    const start = () => {
+      stop();
+      if (document.hidden) return;
+      if (smooth) raf = requestAnimationFrame(frame);
+      else timer = setInterval(() => (view = Date.now() - LAG_MS), 1000);
+    };
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      clearInterval(timer);
+    };
+    start();
+    document.addEventListener('visibilitychange', start);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', start);
+    };
   });
 
   const samples = $derived(speedHistory.samples);
@@ -24,9 +55,12 @@
     const step = [1, 2, 5, 10].find((m) => m * p >= peak);
     return (step * p) / 8;
   });
+  // when the scale changes, the line stretches to it instead of jumping
+  const scale = Tween.of(() => top, { duration: ms(T.slow), easing: ease });
 
-  const x = (t) => ((t - (now - WINDOW_MS)) / WINDOW_MS) * W;
-  const y = (v) => H - (v / top) * (H - 4);
+  const x = (t) => ((t - T0) / WINDOW_MS) * W;
+  const y = (v) => H - (v / scale.current) * (H - 4);
+  const offset = $derived(W - x(view));
 
   function segments(key) {
     const out = [];
@@ -39,12 +73,10 @@
       cur.push(samples[i]);
     }
     if (cur.length) out.push(cur);
-    return out.map((seg) => ({
-      line: seg.map((s, i) => `${i ? 'L' : 'M'}${x(s.t).toFixed(1)},${y(s[key]).toFixed(1)}`).join(''),
-      area:
-        seg.map((s, i) => `${i ? 'L' : 'M'}${x(s.t).toFixed(1)},${y(s[key]).toFixed(1)}`).join('') +
-        `L${x(seg[seg.length - 1].t).toFixed(1)},${H}L${x(seg[0].t).toFixed(1)},${H}Z`,
-    }));
+    return out.map((seg) => {
+      const line = seg.map((s, i) => `${i ? 'L' : 'M'}${x(s.t).toFixed(1)},${y(s[key]).toFixed(1)}`).join('');
+      return { line, area: line + `L${x(seg[seg.length - 1].t).toFixed(1)},${H}L${x(seg[0].t).toFixed(1)},${H}Z` };
+    });
   }
 
   const down = $derived(segments('down'));
@@ -53,7 +85,7 @@
   function onMove(e) {
     if (!samples.length) return;
     const r = e.currentTarget.getBoundingClientRect();
-    const t = now - WINDOW_MS + ((e.clientX - r.left) / r.width) * WINDOW_MS;
+    const t = view - WINDOW_MS + ((e.clientX - r.left) / r.width) * WINDOW_MS;
     let best = 0;
     for (let i = 1; i < samples.length; i++) {
       if (Math.abs(samples[i].t - t) < Math.abs(samples[best].t - t)) best = i;
@@ -62,7 +94,7 @@
   }
 
   const h = $derived(hover !== null ? samples[hover] : null);
-  const hoverPct = $derived(h ? Math.min(100, Math.max(0, (x(h.t) / W) * 100)) : 0);
+  const hoverPct = $derived(h ? Math.min(100, Math.max(0, ((h.t - (view - WINDOW_MS)) / WINDOW_MS) * 100)) : 0);
 </script>
 
 <div class="speed-chart">
@@ -71,7 +103,7 @@
     <span class="key up">Upload</span>
     <span class="spacer"></span>
     {#if h}
-      <span class="readout">{Math.round((now - h.t) / 1000)} s ago: down {speed(h.down)}, up {speed(h.up)}</span>
+      <span class="readout">{Math.round((Date.now() - h.t) / 1000)} s ago: down {speed(h.down)}, up {speed(h.up)}</span>
     {/if}
   </div>
   <div class="speed-frame">
@@ -82,13 +114,15 @@
       <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" aria-hidden="true">
         <line class="grid" x1="0" x2={W} y1="4" y2="4" vector-effect="non-scaling-stroke" />
         <line class="grid" x1="0" x2={W} y1={H / 2 + 2} y2={H / 2 + 2} vector-effect="non-scaling-stroke" />
-        {#each down as s}
-          <path class="area down" d={s.area} />
-          <path class="line down" d={s.line} vector-effect="non-scaling-stroke" />
-        {/each}
-        {#each up as s}
-          <path class="line up" d={s.line} vector-effect="non-scaling-stroke" />
-        {/each}
+        <g transform="translate({offset.toFixed(2)} 0)">
+          {#each down as s}
+            <path class="area down" d={s.area} />
+            <path class="line down" d={s.line} vector-effect="non-scaling-stroke" />
+          {/each}
+          {#each up as s}
+            <path class="line up" d={s.line} vector-effect="non-scaling-stroke" />
+          {/each}
+        </g>
       </svg>
       {#if h}<span class="cursor" style="left:{hoverPct}%"></span>{/if}
       {#if samples.length < 2}
@@ -113,7 +147,8 @@
     background: var(--bg2); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
   }
   .speed-plot { position: relative; height: 112px; cursor: crosshair; touch-action: pan-y; }
-  svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  /* clipped: new samples wait just past the right edge before they slide in */
+  svg { display: block; width: 100%; height: 100%; overflow: hidden; }
   .grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
   .area.down { fill: var(--accent); opacity: 0.16; }
   .line { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }

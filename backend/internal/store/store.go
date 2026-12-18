@@ -96,6 +96,11 @@ type Settings struct {
 	TestURL     string `json:"testUrl"`
 	TestTimeout int    `json:"testTimeout"` // seconds
 
+	// Background delay tests: every server, one at a time, every
+	// AutoTestMinutes. Each test runs a short-lived Xray, so it costs CPU.
+	AutoTest        bool `json:"autoTest"`
+	AutoTestMinutes int  `json:"autoTestMinutes"`
+
 	GeoIPURL   string `json:"geoipUrl"`
 	GeoSiteURL string `json:"geositeUrl"`
 }
@@ -121,6 +126,14 @@ type Store struct {
 	mu    sync.RWMutex
 	path  string
 	state State
+	rev   uint64 // counts changes, so callers can cache what they derive
+}
+
+// Rev changes whenever the state does.
+func (s *Store) Rev() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.rev
 }
 
 func NewID() string {
@@ -170,7 +183,19 @@ func (s *Store) Update(fn func(*State) error) error {
 		s.state = prev
 		return err
 	}
+	s.rev++
 	return nil
+}
+
+// UpdateQuiet changes the state in memory only, with no disk write: for
+// delay test results, which are worth nothing after a restart. The state is
+// rewritten whole, can be a megabyte with Xray JSON configs, and sits on the
+// router's USB flash. (A later Update saves them along, at no extra cost.)
+func (s *Store) UpdateQuiet(fn func(*State)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(&s.state)
+	s.rev++
 }
 
 func (s *Store) save() error {

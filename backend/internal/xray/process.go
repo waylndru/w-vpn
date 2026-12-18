@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -44,10 +43,19 @@ func (e Env) Version() string {
 }
 
 // Check runs xray -test on a config and returns its complaint, if any.
-func (e Env) Check(path string) error {
+// cmdConfig runs Xray with its config on stdin. Nothing is written to disk:
+// in a RouterOS container the root filesystem, /run included, is on the
+// router's USB flash, and a config file per delay test wears it for nothing.
+func (e Env) cmdConfig(ctx context.Context, cfg []byte, args ...string) *exec.Cmd {
+	c := e.cmd(ctx, append(args, "-format", "json", "-c", "stdin:")...)
+	c.Stdin = bytes.NewReader(cfg)
+	return c
+}
+
+func (e Env) Check(cfg []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	out, err := e.cmd(ctx, "run", "-test", "-c", path).CombinedOutput()
+	out, err := e.cmdConfig(ctx, cfg, "run", "-test").CombinedOutput()
 	if err != nil {
 		return errors.New(lastLines(string(out), 6))
 	}
@@ -68,12 +76,12 @@ type Manager struct {
 	want      bool
 	startedAt time.Time
 	lastErr   string
-	cfgPath   string
+	cfg       []byte // kept in memory, given to Xray on stdin at every (re)start
 	gen       int
 }
 
 func NewManager(env Env, logs *LogBuffer) *Manager {
-	return &Manager{env: env, Logs: logs, cfgPath: filepath.Join(env.RunDir, "config.json")}
+	return &Manager{env: env, Logs: logs}
 }
 
 type Status struct {
@@ -96,28 +104,17 @@ func (m *Manager) Status() Status {
 	return s
 }
 
-func (m *Manager) ConfigPath() string { return m.cfgPath }
-
 // Apply validates the config and (re)starts Xray with it. On a bad config the
 // running instance keeps going and the error is returned.
 func (m *Manager) Apply(cfg []byte) error {
-	if err := os.MkdirAll(m.env.RunDir, 0o700); err != nil {
-		return err
-	}
-	next := filepath.Join(m.env.RunDir, "config.next.json")
-	if err := os.WriteFile(next, cfg, 0o600); err != nil {
-		return err
-	}
-	if err := m.env.Check(next); err != nil {
+	if err := m.env.Check(cfg); err != nil {
 		m.setErr("config rejected: " + err.Error())
 		return fmt.Errorf("Xray rejected the config: %w", err)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.stopLocked()
-	if err := os.Rename(next, m.cfgPath); err != nil {
-		return err
-	}
+	m.cfg = cfg
 	m.want = true
 	m.gen++
 	return m.startLocked(m.gen)
@@ -148,7 +145,7 @@ func (m *Manager) setErr(s string) {
 }
 
 func (m *Manager) startLocked(gen int) error {
-	cmd := m.env.cmd(context.Background(), "run", "-c", m.cfgPath)
+	cmd := m.env.cmdConfig(context.Background(), m.cfg, "run")
 	pr, pw := io.Pipe()
 	cmd.Stdout = pw
 	cmd.Stderr = pw

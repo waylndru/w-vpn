@@ -1,5 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
+  import { fade, scale } from 'svelte/transition';
+  import { T, m } from '../lib/motion.js';
   let { title, onClose, wide = false, children, footer } = $props();
 
   function onKey(e) {
@@ -10,9 +12,9 @@
 <svelte:window onkeydown={onKey} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="backdrop" onclick={onClose}>
+<div class="backdrop" onclick={onClose} transition:fade={m(T.fast)}>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="modal" class:wide onclick={(e) => e.stopPropagation()}>
+  <div class="modal" class:wide in:scale={m(T.fast, undefined, { start: 0.98 })} out:fade={m(T.fast)} onclick={(e) => e.stopPropagation()}>
     <header>
       <h3>{title}</h3>
       <button class="icon" onclick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>

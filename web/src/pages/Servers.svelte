@@ -6,10 +6,15 @@
   import Modal from '../components/Modal.svelte';
   import JsonEditor from '../components/JsonEditor.svelte';
   import ImportModal from '../components/ImportModal.svelte';
+  import { slide, fade, scale } from 'svelte/transition';
+  import { lens } from '../lib/lens.js';
+  import { T, m, ms, ease, spring, steadyBelow } from '../lib/motion.js';
+  import { Tween } from 'svelte/motion';
   import Icon from '../components/Icon.svelte';
   import SpeedChart from '../components/SpeedChart.svelte';
   import DelaySpark from '../components/DelaySpark.svelte';
-  import { live, refreshStatus } from '../lib/status.svelte.js';
+  import { live, refreshStatus, markSwitching } from '../lib/status.svelte.js';
+  import BalancerHealth from '../components/BalancerHealth.svelte';
 
   const status = $derived(live.status);
   let servers = $state([]);
@@ -41,8 +46,13 @@
   onMount(() => {
     loadServers();
     loadSubs();
+    // while a test runs, every 1.5 s; otherwise every 6 s, which picks up
+    // background test results (and keeps the pulses moving)
+    let ticks = 0;
     const t2 = setInterval(() => {
-      if (servers.some((s) => s.testing)) loadServers();
+      ticks++;
+      if (document.hidden) return;
+      if (servers.some((s) => s.testing) || ticks % 4 === 0) loadServers();
     }, 1500);
     const close = () => (menuFor = '');
     window.addEventListener('click', close);
@@ -73,15 +83,27 @@
     }
   }
 
+  let switching = $state(false);
+  let switchingTimer = 0;
+
   async function select(s) {
     if (s.id === selectedId && status?.enabled) return;
+    const prev = selectedId;
+    // the lens moves at once; the card stays "connected" while Xray restarts
+    selectedId = s.id;
+    if (running) {
+      markSwitching();
+      switching = true;
+      clearTimeout(switchingTimer);
+      switchingTimer = setTimeout(() => (switching = false), 800);
+    }
     busy = true;
     try {
       await api.post(`/api/servers/${s.id}/select`);
-      selectedId = s.id;
       await loadStatus();
       ok(`Connected to ${s.name}`);
     } catch (e) {
+      selectedId = prev;
       fail(e);
     } finally {
       busy = false;
@@ -97,13 +119,17 @@
     }
   }
 
+  let refreshing = $state({});
+
   async function refreshSub(sub) {
+    refreshing[sub.id] = true;
     try {
       const r = await api.post(`/api/subscriptions/${sub.id}/refresh`);
       ok(`${sub.name}: ${r.added} servers`);
     } catch (e) {
       fail(e);
     }
+    refreshing[sub.id] = false;
     loadSubs();
     loadServers();
   }
@@ -145,11 +171,32 @@
   }
 
   const traffic = $derived(status?.traffic?.total);
-  const observatory = $derived.by(() => {
-    const o = status?.traffic?.observatory;
-    if (!o || typeof o !== 'object') return [];
-    return Object.entries(o).map(([tag, v]) => ({ tag, alive: v.alive, delay: v.delay }));
+  // the numbers flow from one reading to the next instead of jumping every 2 s
+  const flow = { duration: ms(T.slow), easing: ease };
+  const downRate = Tween.of(() => traffic?.downRate || 0, flow);
+  const upRate = Tween.of(() => traffic?.upRate || 0, flow);
+  const cpuRouter = Tween.of(() => (status?.cpu?.ok ? status.cpu.router : 0), flow);
+  const running = $derived(live.running);
+
+  // play the "connected" moment only on a change seen here, not on every page load
+  let wasRunning = null;
+  let connectedNow = $state(false);
+  let connectedTimer = 0;
+  $effect(() => {
+    const r = running;
+    if (!status) return;
+    if (wasRunning === false && r) {
+      connectedNow = true;
+      clearTimeout(connectedTimer);
+      connectedTimer = setTimeout(() => (connectedNow = false), 1200);
+    }
+    wasRunning = r;
   });
+  // shown with the stats: its names come from the config at once, the
+  // delays follow when the observatory has measured
+  // (the list follows the chosen server's config, so it goes at once when the
+  // new server has no balancer, without waiting for Xray's numbers to reset)
+  const balancerShown = $derived(!!status?.balancer?.length);
 
   function usage(sub) {
     const used = (sub.upload || 0) + (sub.download || 0);
@@ -157,23 +204,24 @@
   }
 </script>
 
-<section class="hero card" class:on={status?.enabled && status?.xray?.running}>
+<section class="hero card" use:steadyBelow class:on={running} class:connected-now={connectedNow} class:switching>
   <div class="hero-main">
     <button
       class="power"
       class:on={status?.enabled}
-      class:pending={status?.enabled && !status?.xray?.running}
+      class:pending={status?.enabled && !running}
       disabled={busy || !status}
       onclick={toggle}
       aria-label={status?.enabled ? 'Disconnect' : 'Connect'}
     >
       <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0" /></svg>
+      <svg class="power-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" /></svg>
     </button>
     <div class="hero-text">
       <div class="hero-state">
         {#if !status}
           Loading…
-        {:else if status.enabled && status.xray.running}
+        {:else if running}
           Connected
         {:else if status.enabled}
           Starting…
@@ -198,26 +246,25 @@
       {/if}
     </div>
   </div>
-  {#if status?.xray?.running}
+  {#if running}
+    <div class="hero-live" transition:slide={m(T.reveal)}>
     <div class="hero-stats">
-      <div><span class="label"><Icon name="down" size={13} />Download</span><b>{speed(traffic?.downRate)}</b><span class="muted small">{bytes(traffic?.down)} total</span></div>
-      <div><span class="label"><Icon name="up" size={13} />Upload</span><b>{speed(traffic?.upRate)}</b><span class="muted small">{bytes(traffic?.up)} total</span></div>
+      <div><span class="label"><Icon name="down" size={13} />Download</span><b>{speed(downRate.current)}</b><span class="muted small">{bytes(traffic?.down)} total</span></div>
+      <div><span class="label"><Icon name="up" size={13} />Upload</span><b>{speed(upRate.current)}</b><span class="muted small">{bytes(traffic?.up)} total</span></div>
       <div><span class="label">Uptime</span><b>{duration(status.xray.startedAt)}</b><span class="muted small">since {time(status.xray.startedAt)}</span></div>
       <div title="Load across all {status.cpu?.cores || ''} cores of the router">
         <span class="label">Router CPU</span>
-        <b>{status.cpu?.ok ? `${status.cpu.router.toFixed(0)}%` : '—'}</b>
+        <b>{status.cpu?.ok ? `${cpuRouter.current.toFixed(0)}%` : '—'}</b>
         <span class="muted small">Xray {status.cpu?.ok ? `${status.cpu.xray.toFixed(0)}%` : '—'}{status.traffic?.memoryMb ? `, ${status.traffic.memoryMb.toFixed(0)} MB` : ''}</span>
       </div>
     </div>
     <SpeedChart />
-    {#if observatory.length}
-      <div class="observatory">
-        <span class="label">Balancer health</span>
-        {#each observatory as o}
-          <span class="chip {o.alive ? 'good' : 'bad'}">{o.tag}: {o.alive ? `${o.delay} ms` : 'down'}</span>
-        {/each}
+    {#if balancerShown}
+      <div transition:slide={m(T.reveal)}>
+        <BalancerHealth nodes={status.balancer || []} observatory={status.traffic?.observatory} outbounds={status.traffic?.outbounds} />
       </div>
     {/if}
+    </div>
   {/if}
 </section>
 
@@ -263,17 +310,19 @@
       {:else}
         <div class="spacer"></div>
       {/if}
-      <button class="icon ghost-icon" onclick={() => test(g.items.map((s) => s.id))} disabled={!g.items.length} aria-label="Test delay of every server in {g.sub ? g.sub.name || 'this subscription' : 'Manual'}" title="Test delay"><Icon name="pulse" /></button>
+      <button class="icon ghost-icon" class:beating={g.items.some((s) => s.testing)} onclick={() => test(g.items.map((s) => s.id))} disabled={!g.items.length} aria-label="Test delay of every server in {g.sub ? g.sub.name || 'this subscription' : 'Manual'}" title="Test delay"><Icon name="pulse" /></button>
       {#if g.sub}
-        <button class="icon ghost-icon" onclick={() => refreshSub(g.sub)} aria-label="Update {g.sub.name || 'subscription'}" title="Update subscription"><Icon name="refresh" /></button>
+        <button class="icon ghost-icon" class:spinning={refreshing[g.sub.id]} disabled={refreshing[g.sub.id]} onclick={() => refreshSub(g.sub)} aria-label="Update {g.sub.name || 'subscription'}" title="Update subscription"><Icon name="refresh" /></button>
       {/if}
     </header>
     {#if g.sub?.announce}<div class="banner info small">{g.sub.announce}</div>{/if}
     {#if !collapsed[g.id]}
-      <div class="server-list">
+      <div class="server-list" transition:slide={m(T.reveal)} use:lens={{ key: selectedId, selector: `[data-id="${selectedId}"]` }}>
+        <span class="lens" aria-hidden="true"></span>
         {#each g.items as s (s.id)}
           <div
             class="server"
+            data-id={s.id}
             class:selected={s.id === selectedId}
             role="button"
             tabindex="0"
@@ -281,7 +330,7 @@
             onclick={() => select(s)}
             onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(s); } }}
           >
-            <span class="dot" class:live={s.id === selectedId && status?.enabled && status?.xray?.running}></span>
+            <span class="dot" class:live={s.id === selectedId && running}></span>
             <div class="server-main">
               <div class="server-name">{s.name}</div>
               <div class="server-sub muted small">
@@ -294,13 +343,17 @@
             </div>
             <DelaySpark history={s.history} />
             <button class="delay {delayClass(s.delay)}" onclick={(e) => { e.stopPropagation(); test([s.id]); }} title="Test delay">
-              {#if s.testing}<span class="spinner small"></span>{:else}{delayText(s.delay)}{/if}
+              {#if s.testing}
+                <span class="shimmer" aria-label="Testing"></span>
+              {:else}
+                {#key s.delay}<span in:fade={m(T.mid)}>{delayText(s.delay)}</span>{/key}
+              {/if}
             </button>
             <div class="menu-wrap">
               <button class="icon" aria-label="More actions for {s.name}" aria-expanded={menuFor === s.id} onclick={(e) => { e.stopPropagation(); menuFor = menuFor === s.id ? '' : s.id; }}><Icon name="more" size={18} /></button>
               {#if menuFor === s.id}
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                <div class="menu" onclick={(e) => { e.stopPropagation(); menuFor = ''; }}>
+                <div class="menu" in:scale={m(T.mid, spring, { start: 0.92 })} out:fade={m(T.fast)} onclick={(e) => { e.stopPropagation(); menuFor = ''; }}>
                   <button onclick={() => openEdit(s)}>Edit</button>
                   {#if s.link}<button onclick={() => copyLink(s)}>Copy link</button>{/if}
                   <button class="danger" onclick={() => remove(s)}>Delete</button>

@@ -40,6 +40,7 @@ type Server struct {
 
 	stats *statsPoller
 	cpu   cpuSampler
+	bal   balancerCache
 }
 
 func New(version string, st *store.Store, env xray.Env, mgr *xray.Manager, ns *netsetup.Setup,
@@ -62,6 +63,7 @@ func (s *Server) Start(ctx context.Context) {
 	}()
 	go s.stats.run(ctx, func() bool { return s.mgr.Status().Running })
 	go s.sampleCPU(ctx)
+	go s.autoTestLoop(ctx)
 	go s.subLoop(ctx)
 }
 
@@ -171,6 +173,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"traffic":     s.stats.snapshot(),
 		"defaultPass": st.Auth.Default,
 		"cpu":         s.cpu.snapshot(),
+		"balancer":    s.bal.get(s.store.Rev(), &st, srv),
 	})
 }
 
@@ -435,11 +438,11 @@ func (s *Server) handleTest(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.logs.Add(fmt.Sprintf("[w-vpn] test %s: %v", nameOf(&st, id), err))
 		}
-		_ = s.store.Update(func(cur *store.State) error {
+		// in memory only, like background tests: no flash write per result
+		s.store.UpdateQuiet(func(cur *store.State) {
 			if srv, _ := cur.Server(id); srv != nil {
 				srv.AddDelay(d, time.Now().Unix())
 			}
-			return nil
 		})
 		s.testMu.Lock()
 		delete(s.testing, id)
@@ -783,6 +786,10 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.MTU < 576 || in.MTU > 9000 {
 		writeErr(w, http.StatusBadRequest, "MTU must be between 576 and 9000")
+		return
+	}
+	if in.AutoTestMinutes < 1 || in.AutoTestMinutes > 1440 {
+		writeErr(w, http.StatusBadRequest, "background tests run every 1 to 1440 minutes")
 		return
 	}
 	err := s.store.Update(func(st *store.State) error {

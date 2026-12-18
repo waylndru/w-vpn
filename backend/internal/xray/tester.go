@@ -7,8 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -32,21 +30,13 @@ func TestDelay(ctx context.Context, env Env, st *store.State, srv *store.Server)
 	if err != nil {
 		return -1, err
 	}
-	dir := filepath.Join(env.RunDir, "test")
-	_ = os.MkdirAll(dir, 0o700)
-	path := filepath.Join(dir, srv.ID+".json")
-	if err := os.WriteFile(path, cfg, 0o600); err != nil {
-		return -1, err
-	}
-	defer os.Remove(path)
-
 	timeout := time.Duration(st.Settings.TestTimeout) * time.Second
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout+10*time.Second)
 	defer cancel()
-	cmd := env.cmd(ctx, "run", "-c", path)
+	cmd := env.cmdConfig(ctx, cfg, "run")
 	if err := cmd.Start(); err != nil {
 		return -1, err
 	}

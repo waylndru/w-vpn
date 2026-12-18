@@ -219,9 +219,7 @@ func TestXrayAcceptsConfigs(t *testing.T) {
 				t.Errorf("%s: build: %v", name, err)
 				continue
 			}
-			path := filepath.Join(env.RunDir, "c.json")
-			_ = os.WriteFile(path, cfg, 0o600)
-			if err := env.Check(path); err != nil {
+			if err := env.Check(cfg); err != nil {
 				t.Errorf("%s (dns=%v): xray rejected: %v", name, st.Settings.DNSEnabled, err)
 			}
 		}
@@ -233,9 +231,7 @@ func TestXrayAcceptsConfigs(t *testing.T) {
 			t.Errorf("%s: test config: %v", name, err)
 			continue
 		}
-		path := filepath.Join(env.RunDir, "t.json")
-		_ = os.WriteFile(path, tcfg, 0o600)
-		if err := env.Check(path); err != nil {
+		if err := env.Check(tcfg); err != nil {
 			t.Errorf("%s: xray rejected test config: %v", name, err)
 		}
 	}
