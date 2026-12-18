@@ -43,26 +43,6 @@ var defaultSniffing = obj{
 	"routeOnly":    true,
 }
 
-// sniffingFor is the sniffing of our inbounds: the template's (or ours),
-// with routeOnly on unless the user lets sniffing override the destination.
-// Traffic from the TUN arrives as IPs; with the destination replaced by the
-// sniffed domain, Xray no longer sees the IP, so IP rules miss and such
-// connections fall through to the catch-all rule.
-func sniffingFor(st *store.State, tmpl any) obj {
-	out := obj{}
-	src, ok := tmpl.(obj)
-	if !ok {
-		src = defaultSniffing
-	}
-	for k, v := range src {
-		out[k] = v
-	}
-	if !st.Settings.SniffOverride {
-		out["routeOnly"] = true
-	}
-	return out
-}
-
 // Build makes the config Xray runs with: the server's outbounds and routing,
 // with our own inbounds (TUN, optional DNS and mixed proxy) and metrics.
 func Build(st *store.State, srv *store.Server) ([]byte, error) {
@@ -73,9 +53,11 @@ func Build(st *store.State, srv *store.Server) ([]byte, error) {
 // socks inbound on a local port carries the TUN's tag instead of the TUN.
 func BuildTest(st *store.State, srv *store.Server, port int) ([]byte, error) {
 	in := obj{"tag": tagTun, "protocol": "socks", "listen": "127.0.0.1", "port": port,
-		"settings": obj{"udp": false}}
+		"settings": obj{"udp": false}, "sniffing": defaultSniffing}
 	cfg, err := build(st, srv, func(sniff any) []any {
-		in["sniffing"] = sniffingFor(st, sniff)
+		if sniff != nil {
+			in["sniffing"] = sniff
+		}
 		return []any{in}
 	})
 	if err != nil {
@@ -142,7 +124,9 @@ func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) (
 
 func inboundsFor(st *store.State, _ any) func(sniff any) []any {
 	return func(sniff any) []any {
-		sniff = sniffingFor(st, sniff)
+		if sniff == nil {
+			sniff = defaultSniffing
+		}
 		mtu := st.Settings.MTU
 		if mtu <= 0 {
 			mtu = 1500

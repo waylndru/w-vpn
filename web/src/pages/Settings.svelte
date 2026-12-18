@@ -160,8 +160,6 @@
       </div>
     </div>
     <label class="inline mt">TUN MTU <input type="number" class="num" bind:value={s.mtu} /></label>
-    <label class="check mt"><input type="checkbox" bind:checked={s.sniffOverride} /> Let sniffing replace the destination IP with the domain</label>
-    <p class="muted small">Off (recommended): the sniffed domain is used for routing only and connections keep their IP, so IP rules still match. On: the template's <code>routeOnly: false</code> applies as written, and IP rules miss every connection whose domain was sniffed.</p>
   </section>
 
   <section class="card">

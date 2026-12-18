@@ -70,14 +70,9 @@ type Settings struct {
 	ProxyEnabled bool `json:"proxyEnabled"` // mixed socks/http inbound
 	ProxyPort    int  `json:"proxyPort"`
 
-	MTU int `json:"mtu"`
-	// SniffOverride lets sniffing replace the destination IP with the
-	// sniffed domain (routeOnly off), as a template may ask. Off (default):
-	// the sniffed domain is used for routing only and the connection keeps
-	// its IP, so IP rules (direct-ips and the like) still match.
-	SniffOverride bool   `json:"sniffOverride"`
-	LogLevel      string `json:"logLevel"`
-	AccessLog     bool   `json:"accessLog"`
+	MTU       int    `json:"mtu"`
+	LogLevel  string `json:"logLevel"`
+	AccessLog bool   `json:"accessLog"`
 
 	// Used for share-link servers only; Xray JSON servers bring their own.
 	LinkRouting json.RawMessage `json:"linkRouting"`

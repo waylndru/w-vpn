@@ -88,18 +88,8 @@ func TestAdoptRemnawaveTemplate(t *testing.T) {
 	if len(ins) != 2 || ins[0].(obj)["protocol"] != "tun" || ins[1].(obj)["tag"] != tagDNSIn {
 		t.Fatalf("inbounds: %v", ins)
 	}
-	// the template's sniffing, but routing by the sniffed domain only, so
-	// IP rules still see the destination IP
-	if s := ins[0].(obj)["sniffing"].(obj); s["routeOnly"] != true || len(s["destOverride"].([]any)) != 2 {
-		t.Errorf("TUN should take the template's sniffing with routeOnly, got %v", s)
-	}
-	st := testState(true, false)
-	st.Settings.SniffOverride = true
-	cfg2, _ := Build(st, mustServer(t, rwTemplate))
-	var m2 obj
-	_ = json.Unmarshal(cfg2, &m2)
-	if s := m2["inbounds"].([]any)[0].(obj)["sniffing"].(obj); s["routeOnly"] != false {
-		t.Errorf("with SniffOverride the template's routeOnly applies, got %v", s)
+	if s := ins[0].(obj)["sniffing"].(obj); s["routeOnly"] != false {
+		t.Errorf("TUN should take the template's sniffing, got %v", s)
 	}
 	rules := m["routing"].(obj)["rules"].([]any)
 	var got []string
