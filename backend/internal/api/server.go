@@ -41,6 +41,7 @@ type Server struct {
 	stats *statsPoller
 	cpu   cpuSampler
 	bal   balancerCache
+	pick  balancerPick
 }
 
 func New(version string, st *store.Store, env xray.Env, mgr *xray.Manager, ns *netsetup.Setup,
@@ -166,14 +167,21 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if srv != nil {
 		selected = serverView(*srv, false)
 	}
+	xst := s.mgr.Status()
+	pid := 0
+	if xst.Running {
+		pid = xst.Pid
+	}
 	writeJSON(w, map[string]any{
 		"enabled":     st.Enabled,
-		"xray":        s.mgr.Status(),
+		"xray":        xst,
 		"selected":    selected,
 		"traffic":     s.stats.snapshot(),
 		"defaultPass": st.Auth.Default,
 		"cpu":         s.cpu.snapshot(),
 		"balancer":    s.bal.get(s.store.Rev(), &st, srv),
+		// the outbounds the balancer picks now, as Xray reports it
+		"balancerPick": s.pick.get(s.env, srv, pid),
 	})
 }
 

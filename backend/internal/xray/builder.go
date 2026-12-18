@@ -12,6 +12,9 @@ const (
 	TunName     = "xray0"
 	TunGateway  = "198.18.0.1/30"
 	MetricsAddr = "127.0.0.1:11111"
+	// APIAddr is Xray's gRPC API, added only to configs with a balancer:
+	// it tells which server each balancer picked (xray api bi).
+	APIAddr = "127.0.0.1:11112"
 
 	tagTun    = "tun"
 	tagMixed  = "mixed"
@@ -66,6 +69,7 @@ func BuildTest(st *store.State, srv *store.Server, port int) ([]byte, error) {
 	var m obj
 	_ = json.Unmarshal(cfg, &m)
 	delete(m, "metrics")
+	delete(m, "api") // the main Xray holds the port
 	m["log"] = obj{"loglevel": "none", "access": "none", "dnsLog": false}
 	return json.Marshal(m)
 }
@@ -118,7 +122,10 @@ func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) (
 	enableStatsPolicy(cfg)
 	delete(cfg, "remnawave")
 	delete(cfg, "remarks")
-	delete(cfg, "api")
+	delete(cfg, "api") // the template's own: its inbound is gone with the others
+	if len(Balancers(cfg)) > 0 {
+		cfg["api"] = obj{"tag": "w-api", "listen": APIAddr, "services": []string{"RoutingService"}}
+	}
 	return json.MarshalIndent(cfg, "", "  ")
 }
 
@@ -319,4 +326,19 @@ func orDefault(raw json.RawMessage, def string) []byte {
 		return []byte(def)
 	}
 	return raw
+}
+
+// Balancers lists the tags of a config's balancers.
+func Balancers(cfg map[string]any) []string {
+	routing, _ := cfg["routing"].(obj)
+	list, _ := routing["balancers"].([]any)
+	var tags []string
+	for _, x := range list {
+		if b, ok := x.(obj); ok {
+			if tag, _ := b["tag"].(string); tag != "" {
+				tags = append(tags, tag)
+			}
+		}
+	}
+	return tags
 }

@@ -261,7 +261,7 @@
     <SpeedChart />
     {#if balancerShown}
       <div transition:slide={m(T.reveal)}>
-        <BalancerHealth nodes={status.balancer || []} observatory={status.traffic?.observatory} outbounds={status.traffic?.outbounds} />
+        <BalancerHealth nodes={status.balancer || []} picks={status.balancerPick || []} observatory={status.traffic?.observatory} outbounds={status.traffic?.outbounds} />
       </div>
     {/if}
     </div>

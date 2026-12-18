@@ -1,27 +1,18 @@
 <script>
   // The servers a balancer chooses from: their names (not proxy-2…), the
-  // observatory's delay for each, and which one carries the traffic now,
-  // read from Xray's per-outbound counters.
+  // observatory's delay for each, and the one the balancer picks now, as Xray
+  // itself reports it (not guessed from traffic: the observatory's probes
+  // pass through every server and would light each one up in turn).
   import { flip } from 'svelte/animate';
   import { fade } from 'svelte/transition';
   import { T, m } from '../lib/motion.js';
   import { speed } from '../lib/format.js';
 
-  let { nodes = [], observatory = null, outbounds = {} } = $props();
+  let { nodes = [], picks = [], observatory = null, outbounds = {} } = $props();
 
   const rows = $derived.by(() => {
     const obs = observatory && typeof observatory === 'object' ? observatory : {};
     const list = nodes.length ? nodes : Object.keys(obs).map((tag) => ({ tag }));
-    let active = '';
-    let best = 0;
-    for (const n of list) {
-      const c = outbounds?.[n.tag];
-      const r = c ? (c.downRate || 0) + (c.upRate || 0) : 0;
-      if (r > best) {
-        best = r;
-        active = n.tag;
-      }
-    }
     return list
       .map((n) => {
         const o = obs[n.tag];
@@ -32,13 +23,14 @@
           name: n.name || n.tag,
           state,
           delay: o?.delay || 0,
-          active: n.tag === active,
+          active: picks.includes(n.tag),
           rate: c ? (c.downRate || 0) + (c.upRate || 0) : 0,
         };
       })
       .sort((a, b) => {
         const rank = { up: 0, waiting: 1, down: 2 };
-        return rank[a.state] - rank[b.state] || a.delay - b.delay || a.name.localeCompare(b.name);
+        // the picked server leads; when the pick changes, the rows trade places
+        return b.active - a.active || rank[a.state] - rank[b.state] || a.delay - b.delay || a.name.localeCompare(b.name);
       });
   });
 
@@ -58,7 +50,7 @@
         class:active={r.active}
         animate:flip={m(T.reveal)}
         in:fade={m(T.mid)}
-        title={r.active ? 'Carrying traffic now' : r.state === 'down' ? 'Not reachable' : ''}
+        title={r.active ? 'The balancer sends new connections here' : r.state === 'down' ? 'Not reachable' : ''}
       >
         <span class="node-dot"></span>
         <span class="node-name">{r.name}</span>

@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -274,4 +276,40 @@ func lastLines(s string, n int) string {
 		keep = keep[len(keep)-n:]
 	}
 	return string(bytes.TrimSpace([]byte(strings.Join(keep, "\n"))))
+}
+
+// BalancerSelects asks the running Xray (through its API, see APIAddr) which
+// outbounds the given balancers pick now; an override set by hand counts as
+// a pick too.
+func (e Env) BalancerSelects(ctx context.Context, tags []string) ([]string, error) {
+	out, err := e.cmd(ctx, append([]string{"api", "bi", "-s", APIAddr, "-t", "2"}, tags...)...).CombinedOutput()
+	if err != nil {
+		return nil, errors.New(lastLines(string(out), 2))
+	}
+	return parseBalancerInfo(string(out)), nil
+}
+
+// parseBalancerInfo reads `xray api bi` output:
+//
+//   - Selecting Override:
+//     1   proxy-3
+//   - Selects:
+//     1   proxy-7
+func parseBalancerInfo(out string) []string {
+	var picks []string
+	in := false
+	for _, line := range strings.Split(out, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "- ") {
+			in = strings.HasPrefix(t, "- Selects") || strings.HasPrefix(t, "- Selecting Override")
+			continue
+		}
+		f := strings.Fields(t)
+		if in && len(f) == 2 && !slices.Contains(picks, f[1]) {
+			if _, err := strconv.Atoi(f[0]); err == nil {
+				picks = append(picks, f[1])
+			}
+		}
+	}
+	return picks
 }
