@@ -1,0 +1,304 @@
+package xray
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/waylndru/w-vpn-mikrotik/internal/store"
+)
+
+const (
+	TunName     = "xray0"
+	TunGateway  = "198.18.0.1/30"
+	MetricsAddr = "127.0.0.1:11111"
+
+	tagTun    = "tun"
+	tagMixed  = "mixed"
+	tagDNSIn  = "w-dns-in"
+	tagDNSOut = "w-dns-out"
+	tagProxy  = "proxy"
+)
+
+// Default routing and DNS for share-link servers. Xray JSON servers bring
+// their own and never see these.
+const DefaultLinkRouting = `{
+  "domainStrategy": "IPIfNonMatch",
+  "rules": [
+    {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"},
+    {"type": "field", "domain": ["geosite:private"], "outboundTag": "direct"}
+  ]
+}`
+
+const DefaultLinkDNS = `{
+  "servers": ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
+  "queryStrategy": "UseIPv4"
+}`
+
+type obj = map[string]any
+
+var defaultSniffing = obj{
+	"enabled":      true,
+	"destOverride": []string{"http", "tls", "quic"},
+	"routeOnly":    true,
+}
+
+// Build makes the config Xray runs with: the server's outbounds and routing,
+// with our own inbounds (TUN, optional DNS and mixed proxy) and metrics.
+func Build(st *store.State, srv *store.Server) ([]byte, error) {
+	return build(st, srv, inboundsFor(st, nil))
+}
+
+// BuildTest makes the config for a latency test: the same routing, but a
+// socks inbound on a local port carries the TUN's tag instead of the TUN.
+func BuildTest(st *store.State, srv *store.Server, port int) ([]byte, error) {
+	in := obj{"tag": tagTun, "protocol": "socks", "listen": "127.0.0.1", "port": port,
+		"settings": obj{"udp": false}, "sniffing": defaultSniffing}
+	cfg, err := build(st, srv, func(sniff any) []any {
+		if sniff != nil {
+			in["sniffing"] = sniff
+		}
+		return []any{in}
+	})
+	if err != nil {
+		return nil, err
+	}
+	var m obj
+	_ = json.Unmarshal(cfg, &m)
+	delete(m, "metrics")
+	m["log"] = obj{"loglevel": "none", "access": "none", "dnsLog": false}
+	return json.Marshal(m)
+}
+
+func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) ([]byte, error) {
+	var cfg obj
+	switch srv.Kind {
+	case store.KindLink:
+		var ob obj
+		if err := json.Unmarshal(srv.Outbound, &ob); err != nil {
+			return nil, fmt.Errorf("server outbound: %w", err)
+		}
+		ob["tag"] = tagProxy
+		var routing, dns obj
+		if err := json.Unmarshal(orDefault(st.Settings.LinkRouting, DefaultLinkRouting), &routing); err != nil {
+			return nil, fmt.Errorf("routing settings: %w", err)
+		}
+		if err := json.Unmarshal(orDefault(st.Settings.LinkDNS, DefaultLinkDNS), &dns); err != nil {
+			return nil, fmt.Errorf("DNS settings: %w", err)
+		}
+		cfg = obj{
+			"dns":     dns,
+			"routing": routing,
+			"outbounds": []any{
+				ob,
+				obj{"tag": "direct", "protocol": "freedom"},
+				obj{"tag": "block", "protocol": "blackhole"},
+			},
+		}
+		cfg["inbounds"] = inbounds(nil)
+	case store.KindJSON:
+		if err := json.Unmarshal(srv.Config, &cfg); err != nil {
+			return nil, fmt.Errorf("server config: %w", err)
+		}
+		sniff, err := adoptJSON(cfg, st.Settings.DNSEnabled)
+		if err != nil {
+			return nil, err
+		}
+		cfg["inbounds"] = inbounds(sniff)
+	default:
+		return nil, errors.New("unknown server kind")
+	}
+
+	if st.Settings.DNSEnabled {
+		addDNSPath(cfg)
+	}
+	cfg["log"] = logSection(&st.Settings)
+	cfg["metrics"] = obj{"tag": "w-metrics", "listen": MetricsAddr}
+	cfg["stats"] = obj{}
+	enableStatsPolicy(cfg)
+	delete(cfg, "remnawave")
+	delete(cfg, "remarks")
+	delete(cfg, "api")
+	return json.MarshalIndent(cfg, "", "  ")
+}
+
+func inboundsFor(st *store.State, _ any) func(sniff any) []any {
+	return func(sniff any) []any {
+		if sniff == nil {
+			sniff = defaultSniffing
+		}
+		mtu := st.Settings.MTU
+		if mtu <= 0 {
+			mtu = 1500
+		}
+		in := []any{obj{
+			"tag": tagTun, "protocol": "tun", "port": 0,
+			"settings": obj{"name": TunName, "mtu": mtu, "gateway": []string{TunGateway}},
+			"sniffing": sniff,
+		}}
+		if st.Settings.ProxyEnabled {
+			in = append(in, obj{
+				"tag": tagMixed, "protocol": "mixed", "listen": "0.0.0.0", "port": st.Settings.ProxyPort,
+				"settings": obj{"udp": true}, "sniffing": sniff,
+			})
+		}
+		if st.Settings.DNSEnabled {
+			in = append(in, obj{
+				"tag": tagDNSIn, "protocol": "tunnel", "listen": "0.0.0.0", "port": st.Settings.DNSPort,
+				"settings": obj{"address": "1.1.1.1", "port": 53, "network": "tcp,udp"},
+			})
+		}
+		return in
+	}
+}
+
+// adoptJSON prepares a complete client config (Remnawave Xray JSON) to run
+// behind our inbounds. Its own inbounds go away; routing rules that named
+// them are pointed at ours, by what the inbound was: local proxy inbounds
+// become the TUN and mixed proxy, DNS forwarders become our DNS inbound.
+// Rules left with no inbound are dropped, since they only served inbounds
+// that no longer exist. It returns the sniffing of the first proxy inbound so
+// the TUN behaves like the inbound the template was written for.
+func adoptJSON(cfg obj, dnsEnabled bool) (any, error) {
+	mapping := map[string][]string{}
+	var sniff any
+	if list, ok := cfg["inbounds"].([]any); ok {
+		for _, x := range list {
+			in, ok := x.(obj)
+			if !ok {
+				continue
+			}
+			tag, _ := in["tag"].(string)
+			proto, _ := in["protocol"].(string)
+			switch proto {
+			case "socks", "http", "mixed", "tun":
+				if tag != "" {
+					mapping[tag] = []string{tagTun, tagMixed}
+				}
+				if s, ok := in["sniffing"].(obj); ok && sniff == nil {
+					if en, _ := s["enabled"].(bool); en {
+						sniff = s
+					}
+				}
+			case "tunnel", "dokodemo-door":
+				if tag != "" && dnsEnabled && isDNSForwarder(in) {
+					mapping[tag] = []string{tagDNSIn}
+				}
+			}
+		}
+	}
+	delete(cfg, "inbounds")
+
+	routing, _ := cfg["routing"].(obj)
+	if routing == nil {
+		return sniff, nil
+	}
+	rules, _ := routing["rules"].([]any)
+	kept := make([]any, 0, len(rules))
+	for _, x := range rules {
+		r, ok := x.(obj)
+		if !ok {
+			continue
+		}
+		tags := stringList(r["inboundTag"])
+		if tags == nil {
+			kept = append(kept, r)
+			continue
+		}
+		var next []string
+		seen := map[string]bool{}
+		for _, t := range tags {
+			for _, m := range mapping[t] {
+				if !seen[m] {
+					seen[m] = true
+					next = append(next, m)
+				}
+			}
+		}
+		if len(next) == 0 {
+			continue
+		}
+		r["inboundTag"] = next
+		kept = append(kept, r)
+	}
+	routing["rules"] = kept
+	return sniff, nil
+}
+
+func isDNSForwarder(in obj) bool {
+	if p, ok := in["port"].(float64); ok && p == 53 {
+		return true
+	}
+	if st, ok := in["settings"].(obj); ok {
+		if p, ok := st["port"].(float64); ok && p == 53 {
+			return true
+		}
+	}
+	return false
+}
+
+// addDNSPath sends our DNS inbound to a dns outbound, ahead of every other
+// rule, so queries are answered by the config's own "dns" section.
+func addDNSPath(cfg obj) {
+	outs, _ := cfg["outbounds"].([]any)
+	cfg["outbounds"] = append(outs, obj{"tag": tagDNSOut, "protocol": "dns"})
+	routing, _ := cfg["routing"].(obj)
+	if routing == nil {
+		routing = obj{}
+		cfg["routing"] = routing
+	}
+	rules, _ := routing["rules"].([]any)
+	rule := obj{"type": "field", "inboundTag": []string{tagDNSIn}, "outboundTag": tagDNSOut}
+	routing["rules"] = append([]any{rule}, rules...)
+}
+
+func enableStatsPolicy(cfg obj) {
+	policy, _ := cfg["policy"].(obj)
+	if policy == nil {
+		policy = obj{}
+		cfg["policy"] = policy
+	}
+	system, _ := policy["system"].(obj)
+	if system == nil {
+		system = obj{}
+		policy["system"] = system
+	}
+	for _, k := range []string{"statsInboundUplink", "statsInboundDownlink", "statsOutboundUplink", "statsOutboundDownlink"} {
+		system[k] = true
+	}
+}
+
+func logSection(s *store.Settings) obj {
+	level := s.LogLevel
+	if level == "" {
+		level = "warning"
+	}
+	access := "none"
+	if s.AccessLog {
+		access = ""
+	}
+	return obj{"loglevel": level, "access": access, "dnsLog": false}
+}
+
+func stringList(v any) []string {
+	switch x := v.(type) {
+	case string:
+		return []string{x}
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, e := range x {
+			if s, ok := e.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func orDefault(raw json.RawMessage, def string) []byte {
+	if len(raw) == 0 || string(raw) == "null" {
+		return []byte(def)
+	}
+	return raw
+}

@@ -1,0 +1,309 @@
+// Package sub downloads subscriptions and turns them into servers. It
+// understands Xray JSON (a single config or Remnawave's array of configs),
+// base64 link lists and plain link lists.
+package sub
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/waylndru/w-vpn-mikrotik/internal/links"
+	"github.com/waylndru/w-vpn-mikrotik/internal/store"
+)
+
+type Identity struct {
+	UserAgent   string
+	SendHWID    bool
+	HWID        string
+	DeviceOS    string
+	OSVersion   string
+	DeviceModel string
+}
+
+type Meta struct {
+	Upload, Download, Total, Expire int64
+	Title, SupportURL, WebPageURL   string
+	Announce                        string
+	UpdateIntervalHours             int
+}
+
+type Result struct {
+	Servers []store.Server
+	Errors  []string // lines that could not be parsed
+	Meta    Meta
+}
+
+const maxBody = 8 << 20
+
+func Fetch(ctx context.Context, client *http.Client, rawURL string, id Identity) (*Result, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", id.UserAgent)
+	req.Header.Set("Accept", "*/*")
+	if id.SendHWID && id.HWID != "" {
+		req.Header.Set("x-hwid", id.HWID)
+		req.Header.Set("x-device-os", id.DeviceOS)
+		req.Header.Set("x-ver-os", id.OSVersion)
+		req.Header.Set("x-device-model", id.DeviceModel)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		snippet := strings.TrimSpace(string(body))
+		if len(snippet) > 200 {
+			snippet = snippet[:200]
+		}
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, snippet)
+	}
+	res, err := ParseBody(body)
+	if err != nil {
+		return nil, err
+	}
+	res.Meta = parseMeta(resp.Header)
+	return res, nil
+}
+
+// ParseBody also serves manual imports: pasted links, a pasted Xray config or
+// a pasted array of configs.
+func ParseBody(body []byte) (*Result, error) {
+	body = bytes.TrimSpace(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))
+	if len(body) == 0 {
+		return nil, errors.New("empty response")
+	}
+	if body[0] == '{' || body[0] == '[' {
+		return parseXrayJSON(body)
+	}
+	text := string(body)
+	if !containsLink(text) {
+		if dec, err := links.DecodeB64(strings.Join(strings.Fields(text), "")); err == nil && containsLink(string(dec)) {
+			text = string(dec)
+		} else if strings.Contains(text, "proxies:") {
+			return nil, errors.New("got a Clash/Mihomo YAML; set a User-Agent the panel answers with links or Xray JSON")
+		} else {
+			return nil, errors.New("no supported links found")
+		}
+	}
+	res := &Result{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
+			continue
+		}
+		p, err := links.Parse(line)
+		if err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", short(line), err))
+			continue
+		}
+		res.Servers = append(res.Servers, FromParsed(p, line))
+	}
+	if len(res.Servers) == 0 {
+		if len(res.Errors) > 0 {
+			return nil, errors.New(res.Errors[0])
+		}
+		return nil, errors.New("no servers found")
+	}
+	return res, nil
+}
+
+func FromParsed(p *links.Parsed, link string) store.Server {
+	ob, _ := json.Marshal(p.Outbound)
+	return store.Server{
+		ID: store.NewID(), Name: p.Name, Kind: store.KindLink, Link: link, Outbound: ob,
+		Protocol: p.Protocol, Transport: p.Transport, Security: p.Security,
+		Address: p.Address, Port: p.Port,
+	}
+}
+
+func parseXrayJSON(body []byte) (*Result, error) {
+	var configs []json.RawMessage
+	if body[0] == '[' {
+		if err := json.Unmarshal(body, &configs); err != nil {
+			return nil, fmt.Errorf("bad JSON: %w", err)
+		}
+	} else {
+		var probe map[string]json.RawMessage
+		if err := json.Unmarshal(body, &probe); err != nil {
+			return nil, fmt.Errorf("bad JSON: %w", err)
+		}
+		if _, ok := probe["outbounds"]; !ok {
+			if _, sb := probe["route"]; sb {
+				return nil, errors.New("got a sing-box config; set a User-Agent the panel answers with Xray JSON")
+			}
+			return nil, errors.New("JSON has no outbounds; not an Xray config")
+		}
+		configs = []json.RawMessage{body}
+	}
+	res := &Result{}
+	for i, raw := range configs {
+		s, err := ServerFromConfig(raw)
+		if err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("config #%d: %v", i+1, err))
+			continue
+		}
+		res.Servers = append(res.Servers, *s)
+	}
+	if len(res.Servers) == 0 {
+		if len(res.Errors) > 0 {
+			return nil, errors.New(res.Errors[0])
+		}
+		return nil, errors.New("no configs found")
+	}
+	return res, nil
+}
+
+// ServerFromConfig makes a server from one complete Xray config and fills the
+// display fields from its main proxy outbound.
+func ServerFromConfig(raw json.RawMessage) (*store.Server, error) {
+	var cfg struct {
+		Remarks   string           `json:"remarks"`
+		Outbounds []map[string]any `json:"outbounds"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, err
+	}
+	if len(cfg.Outbounds) == 0 {
+		return nil, errors.New("no outbounds")
+	}
+	s := &store.Server{ID: store.NewID(), Kind: store.KindJSON, Config: compact(raw), Name: cfg.Remarks}
+	proxies := 0
+	for _, ob := range cfg.Outbounds {
+		proto, _ := ob["protocol"].(string)
+		switch proto {
+		case "freedom", "direct", "blackhole", "block", "dns", "loopback", "":
+			continue
+		}
+		proxies++
+		if s.Protocol != "" {
+			continue
+		}
+		s.Protocol = proto
+		if st, ok := ob["settings"].(map[string]any); ok {
+			s.Address, s.Port = addrOf(st)
+		}
+		if ss, ok := ob["streamSettings"].(map[string]any); ok {
+			s.Transport, _ = ss["network"].(string)
+			s.Security, _ = ss["security"].(string)
+		}
+		if s.Transport == "" {
+			s.Transport = "raw"
+		}
+	}
+	if proxies == 0 {
+		return nil, errors.New("no proxy outbounds")
+	}
+	if proxies > 1 {
+		s.Protocol = fmt.Sprintf("%s +%d", s.Protocol, proxies-1)
+	}
+	if s.Name == "" {
+		s.Name = s.Address
+	}
+	return s, nil
+}
+
+func addrOf(st map[string]any) (string, int) {
+	num := func(v any) int {
+		f, _ := v.(float64)
+		return int(f)
+	}
+	if a, ok := st["address"].(string); ok {
+		return a, num(st["port"])
+	}
+	for _, key := range []string{"vnext", "servers"} {
+		if list, ok := st[key].([]any); ok && len(list) > 0 {
+			if m, ok := list[0].(map[string]any); ok {
+				a, _ := m["address"].(string)
+				return a, num(m["port"])
+			}
+		}
+	}
+	if peers, ok := st["peers"].([]any); ok && len(peers) > 0 {
+		if m, ok := peers[0].(map[string]any); ok {
+			ep, _ := m["endpoint"].(string)
+			return ep, 0
+		}
+	}
+	return "", 0
+}
+
+func parseMeta(h http.Header) Meta {
+	var m Meta
+	for _, part := range strings.Split(h.Get("subscription-userinfo"), ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			continue
+		}
+		n, _ := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		switch strings.TrimSpace(k) {
+		case "upload":
+			m.Upload = n
+		case "download":
+			m.Download = n
+		case "total":
+			m.Total = n
+		case "expire":
+			m.Expire = n
+		}
+	}
+	m.Title = decodeMaybeB64(h.Get("profile-title"))
+	m.Announce = decodeMaybeB64(h.Get("announce"))
+	m.SupportURL = h.Get("support-url")
+	m.WebPageURL = h.Get("profile-web-page-url")
+	if n, err := strconv.Atoi(strings.TrimSpace(h.Get("profile-update-interval"))); err == nil {
+		m.UpdateIntervalHours = n
+	}
+	return m
+}
+
+func decodeMaybeB64(v string) string {
+	if rest, ok := strings.CutPrefix(v, "base64:"); ok {
+		if b, err := links.DecodeB64(rest); err == nil {
+			return string(b)
+		}
+	}
+	return v
+}
+
+func containsLink(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		if links.IsLink(line) {
+			return true
+		}
+	}
+	return false
+}
+
+func compact(raw json.RawMessage) json.RawMessage {
+	var buf bytes.Buffer
+	if json.Compact(&buf, raw) != nil {
+		return raw
+	}
+	return buf.Bytes()
+}
+
+func short(s string) string {
+	if len(s) > 40 {
+		return s[:40] + "…"
+	}
+	return s
+}
+
+func NewClient() *http.Client {
+	return &http.Client{Timeout: 30 * time.Second}
+}

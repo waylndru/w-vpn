@@ -1,0 +1,265 @@
+package xray
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Paths and environment shared by the main instance and test instances.
+type Env struct {
+	Bin      string // xray binary
+	RunDir   string // where configs are written
+	AssetDir string // geoip.dat / geosite.dat
+}
+
+func (e Env) cmd(ctx context.Context, args ...string) *exec.Cmd {
+	c := exec.CommandContext(ctx, e.Bin, args...)
+	c.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+e.AssetDir)
+	return c
+}
+
+func (e Env) Version() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := e.cmd(ctx, "version").Output()
+	if err != nil {
+		return "unknown"
+	}
+	line, _, _ := strings.Cut(string(out), "\n")
+	f := strings.Fields(line)
+	if len(f) >= 2 {
+		return f[1]
+	}
+	return line
+}
+
+// Check runs xray -test on a config and returns its complaint, if any.
+func (e Env) Check(path string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	out, err := e.cmd(ctx, "run", "-test", "-c", path).CombinedOutput()
+	if err != nil {
+		return errors.New(lastLines(string(out), 6))
+	}
+	return nil
+}
+
+// Manager runs the main Xray instance and restarts it if it dies.
+type Manager struct {
+	env  Env
+	Logs *LogBuffer
+
+	// OnStarted runs after every (re)start, once the TUN exists.
+	OnStarted func() error
+
+	mu        sync.Mutex
+	cmd       *exec.Cmd
+	done      chan struct{}
+	want      bool
+	startedAt time.Time
+	lastErr   string
+	cfgPath   string
+	gen       int
+}
+
+func NewManager(env Env, logs *LogBuffer) *Manager {
+	return &Manager{env: env, Logs: logs, cfgPath: filepath.Join(env.RunDir, "config.json")}
+}
+
+type Status struct {
+	Running   bool   `json:"running"`
+	StartedAt int64  `json:"startedAt,omitempty"`
+	LastError string `json:"lastError,omitempty"`
+}
+
+func (m *Manager) Status() Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := Status{Running: m.cmd != nil, LastError: m.lastErr}
+	if s.Running {
+		s.StartedAt = m.startedAt.Unix()
+	}
+	return s
+}
+
+func (m *Manager) ConfigPath() string { return m.cfgPath }
+
+// Apply validates the config and (re)starts Xray with it. On a bad config the
+// running instance keeps going and the error is returned.
+func (m *Manager) Apply(cfg []byte) error {
+	if err := os.MkdirAll(m.env.RunDir, 0o700); err != nil {
+		return err
+	}
+	next := filepath.Join(m.env.RunDir, "config.next.json")
+	if err := os.WriteFile(next, cfg, 0o600); err != nil {
+		return err
+	}
+	if err := m.env.Check(next); err != nil {
+		m.setErr("config rejected: " + err.Error())
+		return fmt.Errorf("Xray rejected the config: %w", err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopLocked()
+	if err := os.Rename(next, m.cfgPath); err != nil {
+		return err
+	}
+	m.want = true
+	m.gen++
+	return m.startLocked(m.gen)
+}
+
+func (m *Manager) Stop() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.want = false
+	m.gen++
+	m.stopLocked()
+}
+
+func (m *Manager) setErr(s string) {
+	m.mu.Lock()
+	m.lastErr = s
+	m.mu.Unlock()
+	m.Logs.Add("[w-vpn] " + s)
+}
+
+func (m *Manager) startLocked(gen int) error {
+	cmd := m.env.cmd(context.Background(), "run", "-c", m.cfgPath)
+	pr, pw := io.Pipe()
+	cmd.Stdout = pw
+	cmd.Stderr = pw
+	if err := cmd.Start(); err != nil {
+		pw.Close()
+		m.lastErr = err.Error()
+		return err
+	}
+	go func() {
+		sc := bufio.NewScanner(pr)
+		sc.Buffer(make([]byte, 64*1024), 1024*1024)
+		for sc.Scan() {
+			m.Logs.Add(sc.Text())
+		}
+	}()
+	m.cmd = cmd
+	m.done = make(chan struct{})
+	m.startedAt = time.Now()
+	m.lastErr = ""
+	done := m.done
+	go func() {
+		err := cmd.Wait()
+		pw.Close()
+		close(done)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.cmd != cmd {
+			return // stopped on purpose
+		}
+		m.cmd = nil
+		msg := "Xray exited"
+		if err != nil {
+			msg += ": " + err.Error()
+		}
+		m.lastErr = msg
+		m.Logs.Add("[w-vpn] " + msg + "; restarting in 3s")
+		if m.want && m.gen == gen {
+			time.AfterFunc(3*time.Second, func() {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				if m.want && m.gen == gen && m.cmd == nil {
+					_ = m.startLocked(gen)
+				}
+			})
+		}
+	}()
+	if m.OnStarted != nil {
+		hook := m.OnStarted
+		go func() {
+			if err := hook(); err != nil {
+				m.setErr("network setup: " + err.Error())
+			}
+		}()
+	}
+	return nil
+}
+
+func (m *Manager) stopLocked() {
+	if m.cmd == nil {
+		return
+	}
+	cmd, done := m.cmd, m.done
+	m.cmd = nil
+	_ = cmd.Process.Signal(os.Interrupt)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		_ = cmd.Process.Kill()
+		<-done
+	}
+}
+
+// LogBuffer keeps the last lines of Xray and app output for the UI.
+type LogBuffer struct {
+	mu    sync.Mutex
+	lines []LogLine
+	next  int64
+	max   int
+}
+
+type LogLine struct {
+	N    int64  `json:"n"`
+	T    int64  `json:"t"`
+	Text string `json:"text"`
+}
+
+func NewLogBuffer(max int) *LogBuffer { return &LogBuffer{max: max} }
+
+func (b *LogBuffer) Add(text string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// also to stdout, for the container log (RouterOS: logging=yes)
+	fmt.Fprintln(os.Stdout, text)
+	b.next++
+	b.lines = append(b.lines, LogLine{N: b.next, T: time.Now().UnixMilli(), Text: text})
+	if len(b.lines) > b.max {
+		b.lines = append([]LogLine(nil), b.lines[len(b.lines)-b.max:]...)
+	}
+}
+
+func (b *LogBuffer) Since(n int64) []LogLine {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := []LogLine{}
+	for _, l := range b.lines {
+		if l.N > n {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	var keep []string
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "Xray ") || strings.HasPrefix(l, "A unified platform") {
+			continue
+		}
+		keep = append(keep, l)
+	}
+	if len(keep) > n {
+		keep = keep[len(keep)-n:]
+	}
+	return string(bytes.TrimSpace([]byte(strings.Join(keep, "\n"))))
+}

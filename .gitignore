@@ -1,0 +1,6 @@
+node_modules/
+web/dist/
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/index.html
+*.tar
+.env
