@@ -43,45 +43,96 @@ table holds only an `unreachable` route: traffic is refused, never leaked.
 
 ## Install on the router
 
-Needs RouterOS 7 with the `container` package, and a USB disk (internal flash is too small on most models).
+Needs RouterOS 7.21 or newer and a USB disk formatted as ext4 (`usb1` below; the internal flash is too small on
+most models). On 7.20 and older the mount parameters have other names.
+
+**1. Install the container package and allow containers.** The router reboots after each of the two parts.
+
 ```routeros
-# allow containers (once; confirm with the reset button or a power cycle within 5 minutes)
+/system/package/update/check-for-updates
+/system/package/enable container
+/system/package/apply-changes
+```
+```routeros
+# confirm within 5 minutes: press the reset/mode button or cut the power
 /system/device-mode/update container=yes
-
-/interface/veth/add name=veth-wvpn address=172.18.20.2/30 gateway=172.18.20.1
-/ip/address/add address=172.18.20.1/30 interface=veth-wvpn
-/interface/list/member/add list=LAN interface=veth-wvpn
-
-/container/config/set registry-url=https://registry-1.docker.io tmpdir=usb1/tmp
-/container/mounts/add name=wvpn-data src=/usb1/w-vpn/data dst=/data
-/container/add remote-image=waylnd/w-vpn-mikrotik:latest interface=veth-wvpn \
-    root-dir=usb1/w-vpn/root mounts=wvpn-data start-on-boot=yes logging=yes comment=w-vpn
-/container/start [find where comment=w-vpn]
 ```
 
-Open `http://172.18.20.2:8080`, sign in as `admin` / `admin` and change the password in **Settings**.
-On first start the container downloads the geo files (~110 MB) to `/data/geo`.
-
-Then send traffic into it. For the whole LAN (to send only some sites or devices, match
-`dst-address-list=` or `src-address-list=` in the first mangle rule instead):
+**2. Create a bridge for containers and give it an address.**
 
 ```routeros
+/interface/bridge/add name=Container
+/ip/address/add address=172.18.20.1/24 interface=Container
+```
+
+**3. Create the container's interface (veth) and give it an address.**
+
+```routeros
+/interface/veth/add name=veth-wvpn address=172.18.20.2/24 gateway=172.18.20.1
+/interface/bridge/port/add bridge=Container interface=veth-wvpn
+```
+
+**4. Create the mount list**: settings and geo files stay on the disk when the container is replaced.
+
+```routeros
+/container/mounts/add list=wvpn src=usb1/w-vpn/data dst=/data
+```
+
+**5. Add the container**, with logging and start on boot.
+
+```routeros
+/container/config/set registry-url=https://registry-1.docker.io tmpdir=usb1/tmp
+/container/add name=w-vpn remote-image=waylnd/w-vpn-mikrotik:latest interface=veth-wvpn \
+    root-dir=usb1/w-vpn/root mountlists=wvpn logging=yes start-on-boot=yes
+```
+
+Wait until `/container/print` shows it as stopped (`S`): the image is downloaded and unpacked. Then start it:
+
+```routeros
+/container/start [find where name=w-vpn]
+```
+
+**6. Open `http://172.18.20.2:8080`**, sign in as `admin` / `admin`, change the password in **Settings** and add a
+server. On first start the container downloads the geo files (~110 MB) to `/data/geo`.
+
+The router needs a DNS server in `/ip/dns`: the container uses it too. Do not add the `Container` bridge to the
+`LAN` interface list, or the traffic rule below sends the container's own connections back into it.
+
+### Example: send the LAN's traffic through the container
+
+This is only an example: everything from the `LAN` interface list goes to the container, except private addresses.
+Adapt it to your network.
+
+```routeros
+# 0. FastTrack must be off: it skips the mangle rule
+/ip/firewall/filter/disable [find where action=fasttrack-connection]
+
+# 1. a routing table
 /routing/table/add name=wvpn fib
-/ip/route/add dst-address=0.0.0.0/0 gateway=172.18.20.2 routing-table=wvpn comment=w-vpn
+
+# 2. private addresses (RFC 1918), which stay out of the VPN
 /ip/firewall/address-list/add list=wvpn-bypass address=10.0.0.0/8
 /ip/firewall/address-list/add list=wvpn-bypass address=172.16.0.0/12
 /ip/firewall/address-list/add list=wvpn-bypass address=192.168.0.0/16
-/ip/firewall/mangle/add chain=prerouting in-interface-list=LAN src-address=!172.18.20.0/30 \
-    dst-address-type=!local connection-state=new dst-address-list=!wvpn-bypass \
-    action=mark-connection new-connection-mark=wvpn passthrough=yes comment=w-vpn
-/ip/firewall/mangle/add chain=prerouting in-interface-list=LAN connection-mark=wvpn \
+
+# 3. everything else from the LAN uses that table
+/ip/firewall/mangle/add chain=prerouting in-interface-list=LAN dst-address-list=!wvpn-bypass \
     action=mark-routing new-routing-mark=wvpn passthrough=no comment=w-vpn
-/ip/firewall/filter/set [find where action=fasttrack-connection] connection-mark=no-mark
+
+# 4. the table leads to the container
+/ip/route/add dst-address=0.0.0.0/0 gateway=172.18.20.2 routing-table=wvpn comment=w-vpn
 ```
 
-`src-address=!…` must exclude the container's own address, so its connections to VPN servers do not loop back
-into it. If the container sits in a bridge and gets its address by DHCP, exclude that one address and give it a
-static lease.
+While the container is stopped, this traffic goes nowhere rather than past the VPN. To let it out directly, disable
+the mangle rule. The example covers IPv4 only: IPv6, if your network has it, does not go through the container.
+
+### Update
+
+RouterOS 7.22 or newer; the settings are kept:
+
+```routeros
+/container/repull [find where name=w-vpn]
+```
 
 ## Remnawave
 

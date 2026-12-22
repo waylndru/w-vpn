@@ -36,9 +36,10 @@ func (s *Server) haveGeo() bool {
 const minGeoSize = 1024
 
 // ensureGeo downloads the geo files on first start; Xray refuses configs
-// with geoip:/geosite: rules without them. It retries until it succeeds.
-func (s *Server) ensureGeo(ctx context.Context) {
-	for attempt := 0; ; attempt++ {
+// with geoip:/geosite: rules without them. It retries until it succeeds; false
+// means ctx ended first.
+func (s *Server) ensureGeo(ctx context.Context) bool {
+	for {
 		st := s.store.Get()
 		missing := false
 		for _, name := range geoFiles {
@@ -53,17 +54,11 @@ func (s *Server) ensureGeo(ctx context.Context) {
 			}
 		}
 		if !missing {
-			return
-		}
-		if attempt == 0 {
-			// start anyway: configs without geo rules work
-			if err := s.apply(); err != nil {
-				s.logs.Add("[w-vpn] " + err.Error())
-			}
+			return true
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return false
 		case <-time.After(2 * time.Minute):
 		}
 	}

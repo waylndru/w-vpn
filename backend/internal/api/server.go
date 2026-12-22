@@ -54,17 +54,27 @@ func New(version string, st *store.Store, env xray.Env, cores *xray.Cores, mgr *
 // Start brings Xray up as the stored state wants and runs the background
 // jobs: traffic counters and subscription auto-update.
 func (s *Server) Start(ctx context.Context) {
-	go func() {
-		s.ensureGeo(ctx)
-		if err := s.apply(); err != nil {
-			s.logs.Add("[w-vpn] " + err.Error())
-		}
-	}()
+	go s.bringUp(ctx)
 	go s.stats.run(ctx, func() bool { return s.mgr.Status().Running })
 	go s.sampleCPU(ctx)
 	go s.autoTestLoop(ctx)
 	go s.subLoop(ctx)
 	go s.coreLoop(ctx)
+}
+
+// bringUp starts Xray right away: the geo files can take minutes to download,
+// and many configs do without them. One that needs them is rejected now and
+// applied again once they are here.
+func (s *Server) bringUp(ctx context.Context) {
+	apply := func() {
+		if err := s.apply(); err != nil {
+			s.logs.Add("[w-vpn] " + err.Error())
+		}
+	}
+	apply()
+	if !s.haveGeo() && s.ensureGeo(ctx) {
+		apply()
+	}
 }
 
 func (s *Server) Handler() http.Handler {

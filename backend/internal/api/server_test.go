@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
 	"github.com/waylndru/w-vpn-mikrotik/internal/xray"
@@ -161,5 +162,41 @@ func TestOwnUserAgent(t *testing.T) {
 		if got := OwnUserAgent(in, "2"); got != want {
 			t.Errorf("%q: got %q", in, got)
 		}
+	}
+}
+
+func TestStartsBeforeGeoFiles(t *testing.T) {
+	s := testServer(t)
+	for _, f := range geoFiles {
+		_ = os.Remove(filepath.Join(s.env.AssetDir, f))
+	}
+	release := make(chan struct{})
+	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release // a slow download
+		_, _ = w.Write(make([]byte, minGeoSize))
+	}))
+	defer h.Close()
+	_ = s.store.Update(func(st *store.State) error {
+		st.Settings.GeoIPURL, st.Settings.GeoSiteURL = h.URL, h.URL
+		st.Servers = []store.Server{link("a", "vless")}
+		st.SelectedID, st.Enabled = "a", true
+		return nil
+	})
+	done := make(chan struct{})
+	go func() { s.bringUp(context.Background()); close(done) }()
+	for i := 0; i < 50 && !s.mgr.Status().Running; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	pid := s.mgr.Status().Pid
+	close(release)
+	<-done
+	if pid == 0 {
+		t.Error("Xray waited for the geo files")
+	}
+	if !s.haveGeo() {
+		t.Error("no geo files")
+	}
+	if s.mgr.Status().Pid != pid {
+		t.Error("Xray was restarted for files it does not use")
 	}
 }
