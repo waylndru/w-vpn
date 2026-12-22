@@ -75,8 +75,15 @@ func TestDelay(ctx context.Context, env Env, st *store.State, srv *store.Server)
 	return ms, nil
 }
 
-// TestMany tests servers a few at a time and reports each result as it comes.
-func TestMany(ctx context.Context, env Env, st *store.State, ids []string, parallel int,
+// TestSlots limits how many test instances of Xray run at once, whoever
+// started them: each takes some 30 MB, and a router has little.
+type TestSlots chan struct{}
+
+func NewTestSlots(n int) TestSlots { return make(TestSlots, n) }
+
+// TestMany tests servers, up to parallel at a time and as slots allow, and
+// reports each result as it comes.
+func TestMany(ctx context.Context, env Env, st *store.State, ids []string, parallel int, slots TestSlots,
 	report func(id string, delay int, err error)) {
 	sem := make(chan struct{}, parallel)
 	var wg sync.WaitGroup
@@ -85,12 +92,14 @@ func TestMany(ctx context.Context, env Env, st *store.State, ids []string, paral
 		if srv == nil {
 			continue
 		}
-		wg.Add(1)
 		sem <- struct{}{}
+		slots <- struct{}{}
+		wg.Add(1)
 		go func(srv store.Server) {
 			defer wg.Done()
-			defer func() { <-sem }()
 			d, err := TestDelay(ctx, env, st, &srv)
+			<-slots
+			<-sem
 			report(srv.ID, d, err)
 		}(*srv)
 	}

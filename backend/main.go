@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/waylndru/w-vpn-mikrotik/internal/api"
+	"github.com/waylndru/w-vpn-mikrotik/internal/fsx"
 	"github.com/waylndru/w-vpn-mikrotik/internal/netsetup"
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
 	"github.com/waylndru/w-vpn-mikrotik/internal/webui"
@@ -41,7 +41,7 @@ func main() {
 		log.Printf("xray dir: %v", err)
 	}
 	_, xrayBin := cores.Current()
-	xenv := xray.NewEnv(xrayBin, env("WVPN_RUN", "/run/w-vpn"), filepath.Join(dataDir, "geo"))
+	xenv := xray.NewEnv(xrayBin, filepath.Join(dataDir, "geo"))
 
 	st, err := store.Open(dataDir, defaults)
 	if err != nil {
@@ -86,9 +86,6 @@ func main() {
 
 // defaults fills what a fresh or older state lacks.
 func defaults(s *store.State) {
-	if s.Version == 0 {
-		s.Version = 1
-	}
 	if s.Auth.PasswordHash == "" {
 		user := env("WVPN_USER", "admin")
 		pass := env("WVPN_PASSWORD", "admin")
@@ -100,9 +97,7 @@ func defaults(s *store.State) {
 			Default: os.Getenv("WVPN_PASSWORD") == ""}
 	}
 	cfg := &s.Settings
-	if cfg.UserAgent == "" {
-		cfg.UserAgent = "w-vpn-mikrotik/" + version
-	}
+	cfg.UserAgent = api.OwnUserAgent(cfg.UserAgent, version)
 	if cfg.HWID == "" {
 		cfg.HWID = randHex(8)
 		cfg.SendHWID = true
@@ -166,15 +161,8 @@ func seedGeo(dir, bundled string) {
 		if err != nil {
 			continue
 		}
-		out, err := os.Create(dst + ".tmp")
-		if err == nil {
-			_, err = io.Copy(out, in)
-			out.Close()
-		}
+		_, _ = fsx.Save(dst, 0o644, in, 1024)
 		in.Close()
-		if err == nil {
-			_ = os.Rename(dst+".tmp", dst)
-		}
 	}
 }
 
@@ -190,13 +178,13 @@ func randHex(n int) string {
 func watchTun(ctx context.Context, mgr *xray.Manager, ns *netsetup.Setup, logs *xray.LogBuffer) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
-	for {
+	for n := 0; ; n++ {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		if !mgr.Status().Running || ns.TunAttached() {
+		if !mgr.Status().Running || ns.TunAttached(n%12 == 0) { // in full once a minute
 			continue
 		}
 		logs.Add("[w-vpn] route to " + xray.TunName + " is missing; attaching again")

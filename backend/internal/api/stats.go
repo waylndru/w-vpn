@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -153,4 +154,14 @@ func (p *statsPoller) addSample(at time.Time, down, up int64) {
 		i++
 	}
 	p.hist = p.hist[i:]
+}
+
+// sortedKeys is used by the stats poller for stable output.
+func sortedKeys[M ~map[string]V, V any](m M) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }

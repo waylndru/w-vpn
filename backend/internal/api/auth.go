@@ -47,15 +47,17 @@ func checkToken(secret, user, token string) bool {
 	if err != nil {
 		return false
 	}
-	parts := strings.Split(string(raw), "|")
-	if len(parts) != 3 || parts[0] != user {
+	// cut the known name off first: it may hold a "|" itself
+	rest, ok := strings.CutPrefix(string(raw), user+"|")
+	expS, mac, ok2 := strings.Cut(rest, "|")
+	if !ok || !ok2 {
 		return false
 	}
-	exp, err := strconv.ParseInt(parts[1], 10, 64)
+	exp, err := strconv.ParseInt(expS, 10, 64)
 	if err != nil || time.Now().Unix() > exp {
 		return false
 	}
-	return hmac.Equal([]byte(parts[2]), []byte(sign(secret, user, exp)))
+	return hmac.Equal([]byte(mac), []byte(sign(secret, user, exp)))
 }
 
 func (s *Server) authed(r *http.Request) bool {
@@ -81,4 +83,37 @@ func setSession(w http.ResponseWriter, secret, user string) {
 	tok, exp := makeToken(secret, user)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", Expires: exp,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	st := s.store.Get()
+	if req.Username != st.Auth.Username || !checkPassword(st.Auth.PasswordHash, req.Password) {
+		time.Sleep(700 * time.Millisecond)
+		writeErr(w, http.StatusUnauthorized, "wrong username or password")
+		return
+	}
+	setSession(w, st.Auth.Secret, st.Auth.Username)
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1})
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	st := s.store.Get()
+	ok := s.authed(r)
+	resp := map[string]any{"authenticated": ok, "version": s.Version}
+	if ok {
+		resp["username"] = st.Auth.Username
+	}
+	writeJSON(w, resp)
 }

@@ -92,6 +92,30 @@ func hasJSON(res *Result) bool {
 	return false
 }
 
+// Mask hides the parts of a subscription address that give access to it, in
+// a message that goes to the log: long path segments, the query, a password.
+func Mask(msg, rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return strings.ReplaceAll(msg, rawURL, "…")
+	}
+	hide := []string{u.RawQuery, u.User.String()}
+	for _, p := range []string{u.EscapedPath(), u.Path} {
+		segs := strings.Split(strings.Trim(p, "/"), "/")
+		for i, seg := range segs {
+			if len(seg) >= 8 || (i == len(segs)-1 && len(seg) >= 4) {
+				hide = append(hide, seg)
+			}
+		}
+	}
+	for _, h := range hide {
+		if h != "" {
+			msg = strings.ReplaceAll(msg, h, "…")
+		}
+	}
+	return msg
+}
+
 func fetchOnce(ctx context.Context, client *http.Client, rawURL string, id Identity) (*Result, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -107,6 +131,11 @@ func fetchOnce(ctx context.Context, client *http.Client, rawURL string, id Ident
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		// net/http puts the address in the error, after a redirect a new one
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return nil, fmt.Errorf("%s: %w", req.URL.Host, ue.Err)
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()

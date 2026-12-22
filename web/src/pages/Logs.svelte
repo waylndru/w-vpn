@@ -10,7 +10,7 @@
   let box;
 
   async function poll() {
-    if (paused) return;
+    if (paused || document.hidden) return;
     try {
       const r = await api.get(`/api/logs?since=${last}`);
       if (r.lines.length) {
@@ -27,7 +27,11 @@
   onMount(() => {
     poll();
     const t = setInterval(poll, 1500);
-    return () => clearInterval(t);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', poll);
+    };
   });
 
   const shown = $derived(

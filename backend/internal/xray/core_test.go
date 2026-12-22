@@ -112,7 +112,7 @@ func TestNewest(t *testing.T) {
 }
 
 func TestEnvSharesBin(t *testing.T) {
-	e := NewEnv("/a", "", "")
+	e := NewEnv("/a", "")
 	copy := e
 	e.SetBin("/b")
 	if copy.Bin() != "/b" {

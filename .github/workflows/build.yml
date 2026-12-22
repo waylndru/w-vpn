@@ -1,5 +1,8 @@
 name: build
 
+# main and pull requests: only a build (main is pushed as "edge"); what changed
+# is tested during development. A release tag: every test first, then the
+# images, then the GitHub Release from docs/releases/<tag>.md.
 on:
   push:
     branches: [main]
@@ -11,9 +14,12 @@ env:
 
 jobs:
   test:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Release notes are there
+        run: test -s "docs/releases/$GITHUB_REF_NAME.md"
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
@@ -31,7 +37,7 @@ jobs:
         working-directory: backend
         run: |
           go vet ./...
-          XRAY_BIN=/tmp/xray/xray go test ./...
+          XRAY_BIN=/tmp/xray/xray go test -race ./...
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -44,6 +50,8 @@ jobs:
 
   image:
     needs: test
+    # without a tag the tests are skipped; if they ran, they must have passed
+    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -76,3 +84,18 @@ jobs:
           build-args: VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  release:
+    needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

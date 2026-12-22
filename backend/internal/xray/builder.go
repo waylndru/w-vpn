@@ -49,7 +49,7 @@ var defaultSniffing = obj{
 // Build makes the config Xray runs with: the server's outbounds and routing,
 // with our own inbounds (TUN, optional DNS and mixed proxy) and metrics.
 func Build(st *store.State, srv *store.Server) ([]byte, error) {
-	return build(st, srv, inboundsFor(st, nil))
+	return build(st, srv, inboundsFor(st))
 }
 
 // BuildTest makes the config for a latency test: the same routing, but a
@@ -82,6 +82,9 @@ func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) (
 		if err := json.Unmarshal(srv.Outbound, &ob); err != nil {
 			return nil, fmt.Errorf("server outbound: %w", err)
 		}
+		if ob == nil { // JSON null
+			return nil, errors.New("server outbound is empty")
+		}
 		ob["tag"] = tagProxy
 		var routing, dns obj
 		if err := json.Unmarshal(orDefault(st.Settings.LinkRouting, DefaultLinkRouting), &routing); err != nil {
@@ -103,6 +106,9 @@ func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) (
 	case store.KindJSON:
 		if err := json.Unmarshal(srv.Config, &cfg); err != nil {
 			return nil, fmt.Errorf("server config: %w", err)
+		}
+		if cfg == nil {
+			return nil, errors.New("server config is empty")
 		}
 		sniff, err := adoptJSON(cfg, st.Settings.DNSEnabled)
 		if err != nil {
@@ -129,7 +135,7 @@ func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) (
 	return json.MarshalIndent(cfg, "", "  ")
 }
 
-func inboundsFor(st *store.State, _ any) func(sniff any) []any {
+func inboundsFor(st *store.State) func(sniff any) []any {
 	return func(sniff any) []any {
 		if sniff == nil {
 			sniff = defaultSniffing

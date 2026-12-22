@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/waylndru/w-vpn-mikrotik/internal/fsx"
 )
 
 // Cores keeps downloaded Xray releases in Dir, one folder per version
@@ -153,7 +155,7 @@ func (c *Cores) ImageVersion() string {
 func (c *Cores) Current() (version, bin string) {
 	b, err := os.ReadFile(filepath.Join(c.Dir, "current"))
 	if v := NormVersion(string(b)); err == nil && v != "" {
-		if fi, err := os.Stat(c.binPath(v)); err == nil && fi.Mode().IsRegular() {
+		if usable(c.binPath(v)) {
 			return v, c.binPath(v)
 		}
 	}
@@ -166,7 +168,7 @@ func (c *Cores) Downloaded() []string {
 	var out []string
 	for _, e := range ents {
 		if v := NormVersion(e.Name()); e.IsDir() && v == e.Name() {
-			if _, err := os.Stat(c.binPath(v)); err == nil {
+			if usable(c.binPath(v)) {
 				out = append(out, v)
 			}
 		}
@@ -204,7 +206,7 @@ func (c *Cores) Busy() bool {
 // checked against the release's SHA2-256 digest.
 func (c *Cores) Fetch(ctx context.Context, v string) (string, bool, error) {
 	dest := c.binPath(v)
-	if _, err := os.Stat(dest); err == nil {
+	if usable(dest) {
 		return dest, false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
@@ -302,29 +304,22 @@ func copyFile(src, dest string) error {
 	return writeExec(dest, f)
 }
 
-// writeExec writes an executable through a temp file, so a cut download
-// never leaves a broken binary under the real name.
 func writeExec(dest string, r io.Reader) error {
-	tmp := dest + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(f, r)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, dest)
+	_, err := fsx.Save(dest, 0o755, r, 1)
+	return err
+}
+
+// usable tells a real binary from what an older version could leave after a
+// power cut: an empty file under the right name.
+func usable(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular() && fi.Size() > 0
 }
 
 // SetCurrent records v as the running version and removes every downloaded
 // version but v and prev (the one that ran before it).
 func (c *Cores) SetCurrent(v, prev string) error {
-	if err := os.WriteFile(filepath.Join(c.Dir, "current"), []byte(v+"\n"), 0o644); err != nil {
+	if _, err := fsx.Save(filepath.Join(c.Dir, "current"), 0o644, strings.NewReader(v+"\n"), 1); err != nil {
 		return err
 	}
 	for _, d := range c.Downloaded() {

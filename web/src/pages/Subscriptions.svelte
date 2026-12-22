@@ -10,7 +10,7 @@
   let showImport = $state(false);
 
   let subs = $state([]);
-  let form = $state(null); // {id?, name, url, userAgent, autoUpdate, intervalHours}
+  let form = $state(null); // {id?, name, url, userAgent, autoUpdate, intervalHours (null: automatic), panelHours}
   let saving = $state(false);
   let refreshing = $state({});
 
@@ -24,16 +24,16 @@
   onMount(load);
 
   function openNew() {
-    form = { name: '', url: '', userAgent: '', autoUpdate: true, intervalHours: 12 };
+    form = { name: '', url: '', userAgent: '', autoUpdate: true, intervalHours: null };
   }
   function openEdit(s) {
-    form = { id: s.id, name: s.name, url: s.url, userAgent: s.userAgent || '', autoUpdate: s.autoUpdate, intervalHours: s.intervalHours || 12 };
+    form = { id: s.id, name: s.name, url: s.url, userAgent: s.userAgent || '', autoUpdate: s.autoUpdate, intervalHours: s.intervalHours || null, panelHours: s.panelHours };
   }
 
   async function save() {
     saving = true;
     try {
-      const body = { ...form, intervalHours: Number(form.intervalHours) };
+      const body = { ...form, intervalHours: Number(form.intervalHours) || 0 };
       if (form.id) {
         await api.put(`/api/subscriptions/${form.id}`, body);
         ok('Saved');
@@ -102,7 +102,7 @@
       <span><span class="muted">Traffic</span> {bytes(used)}{s.total ? ` / ${bytes(s.total)}` : ''}</span>
       {#if s.expire}<span><span class="muted">Expires</span> {date(s.expire)}</span>{/if}
       <span><span class="muted">Updated</span> {ago(s.lastUpdate)}</span>
-      <span><span class="muted">Auto-update</span> {s.autoUpdate ? `every ${s.intervalHours} h` : 'off'}</span>
+      <span><span class="muted">Auto-update</span> {s.autoUpdate ? `every ${s.updateEvery} h${s.intervalHours ? '' : s.panelHours ? ' (from the subscription)' : ' (default)'}` : 'off'}</span>
       {#if s.userAgent}<span><span class="muted">User-Agent</span> {s.userAgent}</span>{/if}
       {#if s.supportUrl}<a href={s.supportUrl} target="_blank" rel="noreferrer">Support</a>{/if}
       {#if s.webPageUrl}<a href={s.webPageUrl} target="_blank" rel="noreferrer">Web page</a>{/if}
@@ -130,8 +130,9 @@
     </label>
     <div class="row">
       <label class="check"><input type="checkbox" bind:checked={form.autoUpdate} /> Update automatically</label>
-      <label class="inline">every <input type="number" min="1" max="168" bind:value={form.intervalHours} class="num" /> hours</label>
+      <label class="inline">every <input type="number" min="1" max="168" bind:value={form.intervalHours} placeholder={form.panelHours || 12} class="num" /> hours</label>
     </div>
+    <p class="muted small">Leave the hours empty to use the interval the subscription suggests (12 if it suggests none).</p>
     {#snippet footer()}
       <div class="spacer"></div>
       <button class="ghost" onclick={() => (form = null)}>Cancel</button>

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -328,6 +329,9 @@ func parseVLESSTrojan(link, proto string) (*Parsed, error) {
 		return nil, err
 	}
 	secret := u.User.Username()
+	if pw, ok := u.User.Password(); ok && proto == "trojan" {
+		secret += ":" + pw // a colon in the password, not a user name
+	}
 	if secret == "" {
 		return nil, errors.New("link without id/password")
 	}
@@ -491,21 +495,38 @@ func parseSS(link string) (*Parsed, error) {
 	}, nil
 }
 
+var portsRe = regexp.MustCompile(`^([^/?#]*:)(\d+)([,-][\d,-]*)`)
+
+// cutPorts takes the "443,20000-30000" of a multi-port link out, leaving its
+// first port: net/url refuses anything but digits there.
+func cutPorts(link string) (rest, ports string) {
+	scheme, body, _ := strings.Cut(link, "://")
+	at := 0 // after the password, which may hold anything
+	if i := strings.IndexAny(body, "/?#"); i >= 0 {
+		at = strings.LastIndex(body[:i], "@") + 1
+	} else {
+		at = strings.LastIndex(body, "@") + 1
+	}
+	m := portsRe.FindStringSubmatch(body[at:])
+	if m == nil {
+		return link, ""
+	}
+	return scheme + "://" + body[:at] + m[1] + m[2] + body[at+len(m[0]):], m[2] + m[3]
+}
+
 func parseHysteria2(link string) (*Parsed, error) {
+	link, multiPort := cutPorts(link)
 	u, err := url.Parse(link)
 	if err != nil {
 		return nil, err
 	}
 	host := u.Hostname()
 	q := u.Query()
-	portS := u.Port()
 	hopPorts := q.Get("mport")
-	// "host:443,20000-30000" style multi-port goes into udphop
-	if strings.ContainsAny(portS, ",-") {
-		hopPorts = portS
-		portS = strings.FieldsFunc(portS, func(r rune) bool { return r == ',' || r == '-' })[0]
+	if multiPort != "" {
+		hopPorts = multiPort
 	}
-	port, _ := strconv.Atoi(portS)
+	port, _ := strconv.Atoi(u.Port())
 	if port == 0 {
 		port = 443
 	}

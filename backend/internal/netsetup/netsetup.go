@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +24,8 @@ type Setup struct {
 	LanIface string
 	TunName  string
 	Log      func(string)
+
+	ifindex atomic.Int64 // of the TUN the route was last seen on
 }
 
 func run(args ...string) (string, error) {
@@ -138,14 +142,38 @@ func (s *Setup) attachOnce() error {
 	if _, err := run("-4", "route", "replace", "default", "dev", s.TunName, "metric", "1", "table", Table); err != nil {
 		return err
 	}
+	s.ifindex.Store(tunIndex(s.TunName))
 	_, _ = run("-6", "route", "replace", "default", "dev", s.TunName, "metric", "1", "table", Table)
 	return nil
 }
 
-// TunAttached tells whether the table still sends traffic to the TUN.
-func (s *Setup) TunAttached() bool {
+// TunAttached tells whether the table still sends traffic to the TUN. Asked
+// every few seconds, so unless full is set it only looks in /sys whether the
+// device is the one the route was put on, and up: a route goes away with its
+// device or when that is brought down. full asks `ip` (a new process).
+func (s *Setup) TunAttached(full bool) bool {
+	idx := tunIndex(s.TunName)
+	if !full && idx > 0 {
+		return idx == s.ifindex.Load()
+	}
 	out, err := run("-4", "route", "show", "table", Table, "default", "dev", s.TunName)
 	return err == nil && strings.TrimSpace(out) != ""
+}
+
+// tunIndex is the interface index of a device that is up, or 0.
+func tunIndex(name string) int64 {
+	read := func(f string) int64 {
+		b, err := os.ReadFile("/sys/class/net/" + name + "/" + f)
+		if err != nil {
+			return 0
+		}
+		n, _ := strconv.ParseInt(strings.TrimSpace(string(b)), 0, 64)
+		return n
+	}
+	if read("flags")&1 == 0 { // IFF_UP
+		return 0
+	}
+	return read("ifindex")
 }
 
 // ContainerIP returns the IPv4 address of the LAN interface, for the

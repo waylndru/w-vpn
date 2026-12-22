@@ -1,12 +1,10 @@
 package xray
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"slices"
@@ -22,12 +20,11 @@ import (
 // reaches every user of it.
 type Env struct {
 	bin      *atomic.Pointer[string]
-	RunDir   string // where configs are written
 	AssetDir string // geoip.dat / geosite.dat
 }
 
-func NewEnv(bin, runDir, assetDir string) Env {
-	e := Env{RunDir: runDir, AssetDir: assetDir}
+func NewEnv(bin, assetDir string) Env {
+	e := Env{AssetDir: assetDir}
 	return e.WithBin(bin)
 }
 
@@ -70,7 +67,6 @@ func (e Env) Version() string {
 	return line
 }
 
-// Check runs xray -test on a config and returns its complaint, if any.
 // cmdConfig runs Xray with its config on stdin. Nothing is written to disk:
 // in a RouterOS container the root filesystem, /run included, is on the
 // router's USB flash, and a config file per delay test wears it for nothing.
@@ -80,6 +76,7 @@ func (e Env) cmdConfig(ctx context.Context, cfg []byte, args ...string) *exec.Cm
 	return c
 }
 
+// Check runs xray -test on a config and returns its complaint, if any.
 func (e Env) Check(cfg []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -106,6 +103,7 @@ type Manager struct {
 	lastErr   string
 	cfg       []byte // kept in memory, given to Xray on stdin at every (re)start
 	gen       int
+	fails     int // restarts in a row that did not last, for the backoff
 }
 
 func NewManager(env Env, logs *LogBuffer) *Manager {
@@ -132,20 +130,81 @@ func (m *Manager) Status() Status {
 	return s
 }
 
-// Apply validates the config and (re)starts Xray with it. On a bad config the
-// running instance keeps going and the error is returned.
+// Apply makes Xray run with cfg. If it already does, nothing happens: a
+// restart cuts every connection of the LAN. On a bad config the running
+// instance keeps going and the error is returned.
 func (m *Manager) Apply(cfg []byte) error {
+	if m.keep(cfg) {
+		return nil
+	}
+	return m.Reload(cfg)
+}
+
+// keep tells whether Xray runs with cfg already.
+func (m *Manager) keep(cfg []byte) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.want || m.cmd == nil || !bytes.Equal(m.cfg, cfg) {
+		return false
+	}
+	if strings.HasPrefix(m.lastErr, rejected) { // of a config that is not wanted any more
+		m.lastErr = ""
+	}
+	return true
+}
+
+const rejected = "config rejected: "
+
+// Reload is Apply that restarts Xray even with the same config: for new geo
+// files or another binary.
+func (m *Manager) Reload(cfg []byte) error {
 	if err := m.env.Check(cfg); err != nil {
-		m.setErr("config rejected: " + err.Error())
+		m.setErr(rejected + err.Error())
 		return fmt.Errorf("Xray rejected the config: %w", err)
 	}
+	return m.Start(cfg)
+}
+
+// Start (re)starts Xray with a config that Check has passed.
+func (m *Manager) Start(cfg []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.stopLocked()
 	m.cfg = cfg
 	m.want = true
 	m.gen++
-	return m.startLocked(m.gen)
+	m.fails = 0
+	err := m.startLocked(m.gen)
+	if err != nil {
+		m.retryLocked(m.gen)
+	}
+	return err
+}
+
+// stableAfter: an Xray that ran this long did start; its next crash is news.
+const stableAfter = time.Minute
+
+// retryDelay grows from 3 to 30 s: a crash loop on a router should not eat
+// its CPU, but the LAN has no internet until Xray is back.
+func retryDelay(fails int) time.Duration {
+	return min(30*time.Second, 3*time.Second<<min(fails, 5))
+}
+
+// retryLocked starts Xray again after a pause, for as long as it is wanted.
+func (m *Manager) retryLocked(gen int) {
+	d := retryDelay(m.fails)
+	m.fails++
+	m.Logs.Add(fmt.Sprintf("[w-vpn] %s; restarting in %s", m.lastErr, d))
+	time.AfterFunc(d, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if !m.want || m.gen != gen || m.cmd != nil {
+			return
+		}
+		if m.startLocked(gen) != nil {
+			m.retryLocked(gen)
+		}
+	})
 }
 
 func (m *Manager) Stop() {
@@ -174,21 +233,14 @@ func (m *Manager) setErr(s string) {
 
 func (m *Manager) startLocked(gen int) error {
 	cmd := m.env.cmdConfig(context.Background(), m.cfg, "run")
-	pr, pw := io.Pipe()
-	cmd.Stdout = pw
-	cmd.Stderr = pw
+	out := &lineWriter{add: m.Logs.Add}
+	cmd.Stdout = out
+	cmd.Stderr = out
+	cmd.WaitDelay = 2 * time.Second // do not wait forever for the output to close
 	if err := cmd.Start(); err != nil {
-		pw.Close()
-		m.lastErr = err.Error()
+		m.lastErr = "Xray did not start: " + err.Error()
 		return err
 	}
-	go func() {
-		sc := bufio.NewScanner(pr)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
-		for sc.Scan() {
-			m.Logs.Add(sc.Text())
-		}
-	}()
 	m.cmd = cmd
 	m.done = make(chan struct{})
 	m.startedAt = time.Now()
@@ -196,7 +248,7 @@ func (m *Manager) startLocked(gen int) error {
 	done := m.done
 	go func() {
 		err := cmd.Wait()
-		pw.Close()
+		out.flush()
 		close(done)
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -209,21 +261,25 @@ func (m *Manager) startLocked(gen int) error {
 			msg += ": " + err.Error()
 		}
 		m.lastErr = msg
-		m.Logs.Add("[w-vpn] " + msg + "; restarting in 3s")
-		if m.want && m.gen == gen {
-			time.AfterFunc(3*time.Second, func() {
-				m.mu.Lock()
-				defer m.mu.Unlock()
-				if m.want && m.gen == gen && m.cmd == nil {
-					_ = m.startLocked(gen)
-				}
-			})
+		if !m.want || m.gen != gen {
+			return
 		}
+		if time.Since(m.startedAt) >= stableAfter {
+			m.fails = 0
+		}
+		m.retryLocked(gen)
 	}()
 	if m.OnStarted != nil {
 		hook := m.OnStarted
 		go func() {
-			if err := hook(); err != nil {
+			err := hook()
+			m.mu.Lock()
+			stale := m.cmd != cmd // stopped or restarted meanwhile: not our news
+			m.mu.Unlock()
+			if stale {
+				return
+			}
+			if err != nil {
 				m.setErr("network setup: " + err.Error())
 			} else {
 				m.ClearNetErr()
@@ -246,46 +302,6 @@ func (m *Manager) stopLocked() {
 		_ = cmd.Process.Kill()
 		<-done
 	}
-}
-
-// LogBuffer keeps the last lines of Xray and app output for the UI.
-type LogBuffer struct {
-	mu    sync.Mutex
-	lines []LogLine
-	next  int64
-	max   int
-}
-
-type LogLine struct {
-	N    int64  `json:"n"`
-	T    int64  `json:"t"`
-	Text string `json:"text"`
-}
-
-func NewLogBuffer(max int) *LogBuffer { return &LogBuffer{max: max} }
-
-func (b *LogBuffer) Add(text string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	// also to stdout, for the container log (RouterOS: logging=yes)
-	fmt.Fprintln(os.Stdout, text)
-	b.next++
-	b.lines = append(b.lines, LogLine{N: b.next, T: time.Now().UnixMilli(), Text: text})
-	if len(b.lines) > b.max {
-		b.lines = append([]LogLine(nil), b.lines[len(b.lines)-b.max:]...)
-	}
-}
-
-func (b *LogBuffer) Since(n int64) []LogLine {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	out := []LogLine{}
-	for _, l := range b.lines {
-		if l.N > n {
-			out = append(out, l)
-		}
-	}
-	return out
 }
 
 func lastLines(s string, n int) string {

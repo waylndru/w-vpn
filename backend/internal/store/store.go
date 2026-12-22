@@ -1,16 +1,25 @@
 // Package store keeps the whole application state in one JSON file under the
 // data directory. Every change goes through Update, which writes the file
 // atomically, so a power cut on the router never leaves a half-written state.
+//
+// The state is copy-on-write: Get hands out a cheap snapshot without a lock or
+// a deep copy. The snapshot has its own Servers and Subscriptions slices, but
+// raw JSON and History are shared: replace them, never change them in place.
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
+	"sync/atomic"
+
+	"github.com/waylndru/w-vpn-mikrotik/internal/fsx"
 )
 
 const (
@@ -21,6 +30,7 @@ const (
 type Server struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
+	SubName   string          `json:"subName,omitempty"` // name in the subscription, if the user gave another
 	SubID     string          `json:"subId,omitempty"`
 	Kind      string          `json:"kind"`
 	Link      string          `json:"link,omitempty"`
@@ -37,6 +47,31 @@ type Server struct {
 	History []int `json:"history,omitempty"`
 }
 
+// NameInSub is what the subscription calls the server.
+func (s *Server) NameInSub() string {
+	if s.SubName != "" {
+		return s.SubName
+	}
+	return s.Name
+}
+
+// Rename gives the server a name of the user's. A subscription's server
+// remembers the original, by which updates find it; an empty name restores it.
+func (s *Server) Rename(name string) {
+	if s.SubID == "" {
+		s.Name = name
+		return
+	}
+	orig := s.NameInSub()
+	if name == "" {
+		name = orig
+	}
+	s.Name, s.SubName = name, orig
+	if name == orig {
+		s.SubName = ""
+	}
+}
+
 // HistoryLen is how many delay results a server keeps.
 const HistoryLen = 16
 
@@ -44,10 +79,8 @@ const HistoryLen = 16
 func (s *Server) AddDelay(ms int, at int64) {
 	s.Delay = ms
 	s.TestedAt = at
-	s.History = append(s.History, ms)
-	if n := len(s.History); n > HistoryLen {
-		s.History = append([]int(nil), s.History[n-HistoryLen:]...)
-	}
+	keep := s.History[max(0, len(s.History)-HistoryLen+1):]
+	s.History = append(slices.Clone(keep), ms) // snapshots share the old one
 }
 
 type Subscription struct {
@@ -56,17 +89,64 @@ type Subscription struct {
 	URL           string `json:"url"`
 	UserAgent     string `json:"userAgent,omitempty"` // overrides Settings.UserAgent
 	AutoUpdate    bool   `json:"autoUpdate"`
-	IntervalHours int    `json:"intervalHours"`
-	LastUpdate    int64  `json:"lastUpdate,omitempty"`
-	LastError     string `json:"lastError,omitempty"`
-	Upload        int64  `json:"upload,omitempty"`
-	Download      int64  `json:"download,omitempty"`
-	Total         int64  `json:"total,omitempty"`
-	Expire        int64  `json:"expire,omitempty"`
-	Title         string `json:"title,omitempty"`
-	SupportURL    string `json:"supportUrl,omitempty"`
-	WebPageURL    string `json:"webPageUrl,omitempty"`
-	Announce      string `json:"announce,omitempty"`
+	IntervalHours int    `json:"intervalHours"`        // set by the user; 0 = as the subscription says
+	PanelHours    int    `json:"panelHours,omitempty"` // what the subscription said last, 0 = nothing
+	// IntervalUnsure marks an interval kept by a version that did not record
+	// who set it; the next update settles it (see SetPanelHours).
+	IntervalUnsure bool   `json:"intervalUnsure,omitempty"`
+	LastUpdate     int64  `json:"lastUpdate,omitempty"`
+	LastError      string `json:"lastError,omitempty"`
+	Upload         int64  `json:"upload,omitempty"`
+	Download       int64  `json:"download,omitempty"`
+	Total          int64  `json:"total,omitempty"`
+	Expire         int64  `json:"expire,omitempty"`
+	Title          string `json:"title,omitempty"`
+	SupportURL     string `json:"supportUrl,omitempty"`
+	WebPageURL     string `json:"webPageUrl,omitempty"`
+	Announce       string `json:"announce,omitempty"`
+}
+
+// DefaultIntervalHours is for subscriptions that suggest no interval.
+const DefaultIntervalHours = 12
+
+// UpdateEvery is the interval in effect, in hours.
+func (sb *Subscription) UpdateEvery() int {
+	switch {
+	case sb.IntervalHours > 0:
+		return sb.IntervalHours
+	case sb.PanelHours > 0:
+		return sb.PanelHours
+	}
+	return DefaultIntervalHours
+}
+
+// SetPanelHours records the interval the subscription suggests.
+func (sb *Subscription) SetPanelHours(h int) {
+	sb.PanelHours = max(0, h)
+	if sb.IntervalUnsure && sb.IntervalHours == sb.PanelHours {
+		sb.IntervalHours = 0
+	}
+	sb.IntervalUnsure = false
+}
+
+// Version of the state's format.
+//
+//	2: IntervalHours is only what the user set
+const Version = 2
+
+// MigrateSubs brings subscriptions saved by an older version up to date.
+func MigrateSubs(from int, subs []Subscription) {
+	if from >= 2 {
+		return
+	}
+	for i := range subs {
+		sb := &subs[i]
+		if sb.IntervalHours <= 0 || sb.IntervalHours == DefaultIntervalHours {
+			sb.IntervalHours = 0
+		} else {
+			sb.IntervalUnsure = true
+		}
+	}
 }
 
 type Settings struct {
@@ -123,18 +203,19 @@ type State struct {
 }
 
 type Store struct {
-	mu    sync.RWMutex
-	path  string
-	state State
-	rev   uint64 // counts changes, so callers can cache what they derive
+	mu   sync.Mutex // one writer at a time
+	path string
+	cur  atomic.Pointer[snapshot]
 }
 
-// Rev changes whenever the state does.
-func (s *Store) Rev() uint64 {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.rev
+type snapshot struct {
+	state State
+	rev   uint64
 }
+
+// Rev changes with every Update, so callers can cache what they derive from
+// the state. Delay results (UpdateQuiet) do not count.
+func (s *Store) Rev() uint64 { return s.cur.Load().rev }
 
 func NewID() string {
 	b := make([]byte, 6)
@@ -147,43 +228,45 @@ func Open(dir string, defaults func(*State)) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{path: filepath.Join(dir, "state.json")}
+	var st State
 	data, err := os.ReadFile(s.path)
 	switch {
 	case err == nil:
-		if err := json.Unmarshal(data, &s.state); err != nil {
+		if err := json.Unmarshal(data, &st); err != nil {
 			return nil, err
 		}
+		MigrateSubs(st.Version, st.Subscriptions)
 	case errors.Is(err, os.ErrNotExist):
 	default:
 		return nil, err
 	}
-	defaults(&s.state)
-	return s, s.save()
+	st.Version = Version
+	st.Compact()
+	defaults(&st)
+	st = clone(st)
+	s.cur.Store(&snapshot{state: st})
+	// this writes nothing if the file already says the same
+	return s, s.save(&st)
 }
 
-// Get returns a deep copy, so callers may keep or change it freely.
-func (s *Store) Get() State {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return clone(s.state)
-}
+// Get returns a snapshot of the state.
+func (s *Store) Get() State { return clone(s.cur.Load().state) }
 
 // Update applies fn to the state and saves it. If fn returns an error nothing
-// is changed.
+// is changed. fn must not call the store.
 func (s *Store) Update(fn func(*State) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := clone(s.state)
+	cur := s.cur.Load()
+	next := clone(cur.state)
 	if err := fn(&next); err != nil {
 		return err
 	}
-	prev := s.state
-	s.state = next
-	if err := s.save(); err != nil {
-		s.state = prev
+	next = clone(next)
+	if err := s.save(&next); err != nil {
 		return err
 	}
-	s.rev++
+	s.cur.Store(&snapshot{state: next, rev: cur.rev + 1})
 	return nil
 }
 
@@ -194,45 +277,48 @@ func (s *Store) Update(fn func(*State) error) error {
 func (s *Store) UpdateQuiet(fn func(*State)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fn(&s.state)
-	s.rev++
+	cur := s.cur.Load()
+	next := clone(cur.state)
+	fn(&next)
+	s.cur.Store(&snapshot{state: next, rev: cur.rev})
 }
 
-func (s *Store) save() error {
-	data, err := json.MarshalIndent(s.state, "", "  ")
-	if err != nil {
+// save writes the state without indentation (it more than doubles the size of
+// Xray configs) and without HTML escapes, which would make a stored config
+// differ from the same one freshly downloaded.
+func (s *Store) save(st *State) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(st); err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return fsx.SaveBytes(s.path, 0o600, buf.Bytes())
 }
 
 func clone(st State) State {
-	data, _ := json.Marshal(st)
-	var out State
-	_ = json.Unmarshal(data, &out)
-	if out.Servers == nil {
-		out.Servers = []Server{}
+	st.Servers = append(make([]Server, 0, len(st.Servers)), st.Servers...)
+	st.Subscriptions = append(make([]Subscription, 0, len(st.Subscriptions)), st.Subscriptions...)
+	return st
+}
+
+// Compact drops the whitespace of embedded JSON (files of older versions and
+// hand-edited backups are indented).
+func (st *State) Compact() {
+	for i := range st.Servers {
+		sv := &st.Servers[i]
+		sv.Config, sv.Outbound = compact(sv.Config), compact(sv.Outbound)
 	}
-	if out.Subscriptions == nil {
-		out.Subscriptions = []Subscription{}
+	st.Settings.LinkRouting = compact(st.Settings.LinkRouting)
+	st.Settings.LinkDNS = compact(st.Settings.LinkDNS)
+}
+
+func compact(raw json.RawMessage) json.RawMessage {
+	var buf bytes.Buffer
+	if len(raw) == 0 || json.Compact(&buf, raw) != nil {
+		return raw
 	}
-	return out
+	return buf.Bytes()
 }
 
 func (st *State) Server(id string) (*Server, int) {

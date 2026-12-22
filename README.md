@@ -14,7 +14,7 @@ goes out through Xray — for one device, a list of sites, or the whole home.
 - **Built-in TUN**: Xray's own TUN inbound takes the traffic the router sends in — TCP, UDP and ping. No
   tun2socks, no extra process.
 - Delay tests with a history of the last 16 results per server, optionally run in the background every few minutes,
-  auto-updated subscriptions with traffic and expiry, User-Agent and HWID headers, optional DNS server and
+  auto-updated subscriptions (at the interval the subscription suggests, or your own) with traffic and expiry, User-Agent and HWID headers, optional DNS server and
   SOCKS/HTTP proxy for the LAN, live logs and backups.
 - Status at a glance: live speed chart for the last 5 minutes, traffic totals, uptime, the load Xray and the
   router's CPU are under, and which servers a balancer can reach. The UI works on a phone too.
@@ -105,14 +105,15 @@ Everything is set in the UI and kept in `/data/state.json`. Environment variable
 ## Development
 
 ```sh
-./dev-go.sh go test ./...        # backend tests (Go in Docker)
+./dev-go.sh go test ./internal/sub   # tests of one backend package (Go in Docker); ./... for all
 XRAY_DIR=/path/with/xray-and-geo ./dev-go.sh sh -c 'XRAY_BIN=/xray/xray go test ./...'  # + xray -test of every config
 ./dev-node.sh npm run build      # web UI
 docker buildx build --platform linux/arm64 -t w-vpn:dev --load .
 ```
 
 `backend/` is the Go service (API, config builder, subscription parser, Xray supervisor, network setup);
-`web/` is the Svelte UI, embedded into the binary at build time.
+`web/` is the Svelte UI, embedded into the binary at build time. How the code is laid out and released:
+[CLAUDE.md](https://github.com/waylndru/w-vpn-mikrotik/blob/main/CLAUDE.md).
 
 ## License
 

@@ -217,7 +217,7 @@ func (s *Server) switchCore(cur, v string) error {
 	}
 	s.env.SetBin(bin)
 	s.logs.Add("[w-vpn] Xray switched to " + v)
-	if err := s.apply(); err != nil {
+	if err := s.reload(); err != nil {
 		return fail("switched, but Xray did not start: " + err.Error())
 	}
 	return nil

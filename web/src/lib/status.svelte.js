@@ -63,7 +63,8 @@ let timer = 0;
 export function startStatus() {
   if (timer) return;
   refreshStatus().then(loadHistory);
-  timer = setInterval(refreshStatus, 2000);
+  // a hidden tab asks nothing: onVisible catches up, the server keeps the history
+  timer = setInterval(() => document.hidden || refreshStatus(), 2000);
   document.addEventListener('visibilitychange', onVisible);
 }
 

@@ -41,7 +41,7 @@ func (s *Server) autoTestLoop(ctx context.Context) {
 			}
 		}
 		s.testMu.Unlock()
-		xray.TestMany(ctx, s.env, &st, ids, 1, func(id string, d int, err error) {
+		xray.TestMany(ctx, s.env, &st, ids, 1, s.slots, func(id string, d int, err error) {
 			if ctx.Err() != nil {
 				return
 			}
