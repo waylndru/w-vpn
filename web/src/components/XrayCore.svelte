@@ -2,23 +2,29 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { ok, fail } from '../lib/toast.svelte.js';
-  import { ago, date } from '../lib/format.js';
+  import { date } from '../lib/format.js';
+  import { tr } from '../lib/i18n.svelte.js';
 
   let { onSwitched = () => {} } = $props();
+  const OTHER = 'other';
 
   let core = $state(null);
   let pick = $state('');
-  let manual = $state('');
+  let typed = $state('');
   let busy = $state(false);
   let checking = $state(false);
   let error = $state('');
 
-  const target = $derived(manual.trim() || pick);
+  const target = $derived(pick === OTHER ? typed.trim() : pick);
+
+  function take(c) {
+    core = c;
+    pick = c.current || '';
+  }
 
   async function load() {
     try {
-      core = await api.get('/api/core');
-      if (!pick || pick === core.current) pick = core.updateAvailable ? core.newest : '';
+      take(await api.get('/api/core'));
     } catch (e) {
       fail(e);
     }
@@ -28,8 +34,8 @@
   async function check() {
     checking = true;
     try {
-      core = await api.post('/api/core/check');
-      ok(core.updateAvailable ? `Update available: ${core.newest}` : 'Xray is up to date');
+      take(await api.post('/api/core/check'));
+      if (!core.updateAvailable && !core.checkError) ok(tr('Xray is up to date', 'Новее версии нет'));
     } catch (e) {
       fail(e);
     } finally {
@@ -38,71 +44,53 @@
   }
 
   async function install() {
-    const v = target;
-    if (!v) return;
     busy = true;
     error = '';
     try {
-      core = await api.post('/api/core/install', { version: v });
-      ok(`Xray switched to ${core.current}`);
-      pick = '';
-      manual = '';
+      take(await api.post('/api/core/install', { version: target }));
+      ok(`Xray ${core.current}`);
+      typed = '';
       onSwitched();
     } catch (e) {
       error = e.message;
-      fail(e);
       load();
     } finally {
       busy = false;
     }
   }
+
+  const note = $derived(
+    busy ? tr('Downloading and testing; on a router this can take a minute.', 'Скачивается и проверяется, на роутере это может занять минуту.')
+    : core?.checkError ? tr('GitHub does not answer: ', 'GitHub не отвечает: ') + core.checkError
+    : core?.updateAvailable ? tr(`${core.newest} is out`, `Вышла ${core.newest}`)
+    : '',
+  );
 </script>
 
 <section class="card">
-  <div class="section-head">
-    <h3>Xray core</h3>
-    {#if core?.updateAvailable}
-      <span class="chip accent">Update available: {core.newest}</span>
-    {/if}
-  </div>
+  <h3>{tr('Xray version', 'Версия Xray')}</h3>
+  <p class="muted small">{tr('The new version is tried with the current config first. The VPN restarts.', 'Новая версия сначала проверяется на текущем конфиге. VPN перезапустится.')}</p>
   {#if core}
-    <p class="muted small">
-      Running <b class="mono">{core.current || 'unknown'}</b>. The chosen version and the one before it are kept on the
-      router's disk. The new version first has to accept the current config, then Xray restarts with it.
-    </p>
-    <div class="grid2">
-      <label>
-        Version
-        <select bind:value={pick} disabled={busy || !!manual.trim()}>
-          <option value="">Choose…</option>
-          {#each core.versions as v}
-            <option value={v.version} disabled={v.current}>
-              {v.version}{v.current ? ' · running' : ''}{v.prerelease ? ' · pre-release' : ''}{v.local && !v.current ? ' · on the router' : ''}{v.published ? ' · ' + date(v.published) : ''}
-            </option>
-          {/each}
-        </select>
-      </label>
-      <label>
-        Or type a version
-        <input class="mono" bind:value={manual} placeholder="v26.11.9" disabled={busy} />
-      </label>
+    <div class="core-row">
+      <select bind:value={pick} disabled={busy} aria-label={tr('Xray version', 'Версия Xray')}>
+        {#if !core.current}<option value="">—</option>{/if}
+        {#each core.versions || [] as v}
+          <option value={v.version}>
+            {v.version}{v.current ? tr(' · running', ' · работает') : v.local ? tr(' · downloaded', ' · скачана') : ''}{v.prerelease ? tr(' · pre-release', ' · предварительная') : ''}{v.published ? ' · ' + date(v.published) : ''}
+          </option>
+        {/each}
+        <option value={OTHER}>{tr('Another version…', 'Другая версия…')}</option>
+      </select>
+      {#if pick === OTHER}<input class="mono" bind:value={typed} placeholder="v26.11.9" aria-label={tr('Another version', 'Другая версия')} disabled={busy} />{/if}
+      <button disabled={busy || !target || target === core.current} onclick={install}>{busy ? tr('Switching…', 'Меняется…') : tr('Switch', 'Сменить')}</button>
+      <button disabled={checking || busy} onclick={check}>{checking ? tr('Checking…', 'Проверяется…') : tr('Check for updates', 'Проверить обновления')}</button>
     </div>
-    <div class="row mt">
-      <button class="ghost" disabled={busy || !target || target === core.current} onclick={install}>
-        {busy ? 'Switching…' : target ? `Switch to ${target.startsWith('v') ? target : 'v' + target}` : 'Switch'}
-      </button>
-      <button class="ghost" disabled={checking || busy} onclick={check}>{checking ? 'Checking…' : 'Check for updates'}</button>
-      {#if core.checkedAt}<span class="muted small">checked {ago(core.checkedAt)}</span>{/if}
-    </div>
-    {#if busy}
-      <p class="muted small mt">Downloading and testing; on a router this can take a minute.</p>
-    {/if}
-    {#if error}
-      <div class="banner warn">{error}</div>
-    {:else if core.checkError}
-      <p class="muted small mt warn-text">Could not reach GitHub: {core.checkError}</p>
-    {/if}
-  {:else}
-    <p class="muted small">Loading…</p>
+    {#if note}<p class="muted small mt">{note}</p>{/if}
+    {#if error}<p class="error-text small mt">{error}</p>{/if}
   {/if}
 </section>
+
+<style>
+  .core-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .core-row select, .core-row input { flex: 1 1 200px; width: auto; min-width: 0; }
+</style>

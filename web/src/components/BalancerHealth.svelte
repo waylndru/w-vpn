@@ -6,6 +6,7 @@
   import { flip } from 'svelte/animate';
   import { fade } from 'svelte/transition';
   import { T, m } from '../lib/motion.js';
+  import { tr } from '../lib/i18n.svelte.js';
   import { speed } from '../lib/format.js';
 
   let { nodes = [], picks = [], observatory = null, outbounds = {} } = $props();
@@ -40,8 +41,8 @@
 
 <div class="balancer">
   <div class="balancer-head small">
-    <span class="label">Balancer</span>
-    <span class="muted">{waiting ? 'checking servers…' : `${upCount} of ${rows.length} reachable`}</span>
+    <span class="label">{tr('Balancer', 'Балансировщик')}</span>
+    <span class="muted">{waiting ? tr('checking servers…', 'проверяет серверы…') : tr(`${upCount} of ${rows.length} reachable`, `доступно ${upCount} из ${rows.length}`)}</span>
   </div>
   <ul class="balancer-list">
     {#each rows as r (r.tag)}
@@ -50,7 +51,7 @@
         class:active={r.active}
         animate:flip={m(T.reveal)}
         in:fade={m(T.mid)}
-        title={r.active ? 'The balancer sends new connections here' : r.state === 'down' ? 'Not reachable' : ''}
+        title={r.active ? tr('The balancer sends new connections here', 'Новые соединения идут сюда') : r.state === 'down' ? tr('Not reachable', 'Недоступен') : ''}
       >
         <span class="node-dot"></span>
         <span class="node-name">{r.name}</span>
@@ -58,11 +59,11 @@
           {#if r.state === 'waiting'}
             <span class="shimmer"></span>
           {:else if r.state === 'down'}
-            down
+            {tr('down', 'нет связи')}
           {:else if r.active}
             {speed(r.rate)}
           {:else}
-            {r.delay} ms
+            {r.delay} {tr('ms', 'мс')}
           {/if}
         </span>
       </li>

@@ -3,6 +3,7 @@
   import { api, setUnauthorizedHandler } from './lib/api.js';
   import { toasts } from './lib/toast.svelte.js';
   import Login from './pages/Login.svelte';
+  import Confirm from './components/Confirm.svelte';
   import ArrowField from './components/ArrowField.svelte';
   import { theme } from './lib/theme.svelte.js';
   import Servers from './pages/Servers.svelte';
@@ -10,26 +11,27 @@
   import Routing from './pages/Routing.svelte';
   import Logs from './pages/Logs.svelte';
   import Settings from './pages/Settings.svelte';
+  import { tr } from './lib/i18n.svelte.js';
   import { startStatus, stopStatus } from './lib/status.svelte.js';
   import { lens } from './lib/lens.js';
   import { fly, fade } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import { T, m, spring } from './lib/motion.js';
 
-  const pages = [
-    { id: 'servers', label: 'Servers', icon: 'M4 6h16M4 12h16M4 18h10', comp: Servers },
-    { id: 'subscriptions', label: 'Subscriptions', icon: 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z', comp: Subscriptions },
-    { id: 'routing', label: 'Routing', icon: 'M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 9c0 4 12 2 12 6', comp: Routing },
-    { id: 'logs', label: 'Logs', icon: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5', comp: Logs },
-    { id: 'settings', label: 'Settings', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', comp: Settings },
-  ];
+  const pages = $derived([
+    { id: 'servers', label: tr('Servers', 'Серверы'), icon: 'M4 6h16M4 12h16M4 18h10', comp: Servers },
+    { id: 'subscriptions', label: tr('Subscriptions', 'Подписки'), icon: 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z', comp: Subscriptions },
+    { id: 'routing', label: tr('Routing', 'Маршруты'), icon: 'M4 12h5l4-6h7M9 12l4 6h7M17 3l3 3-3 3M17 15l3 3-3 3', comp: Routing },
+    { id: 'logs', label: tr('Log', 'Журнал'), icon: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5', comp: Logs },
+    { id: 'settings', label: tr('Settings', 'Настройки'), icon: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0.01 0zM9 14.8a2.2 2.2 0 1 0 0.01 0z', comp: Settings },
+  ]);
 
   let me = $state(null);
   let page = $state(currentPage());
 
   function currentPage() {
     const id = location.hash.replace(/^#\/?/, '');
-    return pages.some((p) => p.id === id) ? id : 'servers';
+    return ['servers', 'subscriptions', 'routing', 'logs', 'settings'].includes(id) ? id : 'servers';
   }
 
   async function loadMe() {
@@ -75,11 +77,8 @@
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <span class="logo">W</span>
-        <div>
-          <div class="brand-name">w-vpn</div>
-          <div class="brand-sub">Xray for MikroTik</div>
-        </div>
+        <img class="logo" src="/favicon.svg" alt="" />
+        <span class="brand-name">w-vpn</span>
       </div>
       <nav use:lens={{ key: page, selector: 'a.active' }}>
         <span class="lens" aria-hidden="true"></span>
@@ -92,7 +91,7 @@
       </nav>
       <div class="sidebar-foot">
         <span class="muted small">{me.username} · {me.version}</span>
-        <button class="link small" onclick={logout}>Sign out</button>
+        <button class="link small" onclick={logout}>{tr('Sign out', 'Выйти')}</button>
       </div>
     </aside>
     {#key page}
@@ -102,6 +101,8 @@
     {/key}
   </div>
 {/if}
+
+<Confirm />
 
 <div class="toasts">
   {#each toasts.list as t (t.id)}

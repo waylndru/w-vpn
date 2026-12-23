@@ -17,6 +17,8 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
 - `windows/`: its window and tray, `w-vpn.exe` (C#, Avalonia, no web page inside). It runs without administrator
   rights and talks to the same HTTP API over the pipe `\\.\pipe\w-vpn`, without a login.
 - `web/src`: `pages`, `components`, `lib` (`status.svelte.js` is the one status poll of the app).
+  It looks and works like the Windows window: change both. Every text is a pair where it is used, `tr('Save', 'Сохранить')`.
+  Switches save at once, typed fields wait for Save; both send only what changed (`lib/settings.js`).
 
 ## Rules that are easy to break
 

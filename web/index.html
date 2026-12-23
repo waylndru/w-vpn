@@ -7,7 +7,8 @@
     <script>
       // the theme before the first paint, so the page never flashes the other one
       (function () {
-        var t = localStorage.getItem('wvpn-theme') === 'dark' ? 'dark' : 'light';
+        var t = localStorage.getItem('wvpn-theme');
+        if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
         document.documentElement.dataset.theme = t;
         document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#060d1a' : '#f6f9fe';
       })();

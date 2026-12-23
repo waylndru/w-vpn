@@ -68,7 +68,7 @@ func (s *Server) announceCoreUpdate() {
 		return
 	}
 	s.coreNotes.announced = newest
-	s.logs.Add("[w-vpn] Xray update available: " + newest + " (running " + cur + "); switch in Settings → Xray core")
+	s.logs.Add("[w-vpn] Xray update available: " + newest + " (running " + cur + "); switch in Settings → Xray version")
 }
 
 type coreVersion struct {

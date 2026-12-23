@@ -2,7 +2,10 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { ok, fail } from '../lib/toast.svelte.js';
-  import { bytes, speed, duration, delayClass, delayText, date, ago, time } from '../lib/format.js';
+  import { bytes, speed, duration, delayClass, delayText, date, ago, time, subName } from '../lib/format.js';
+  import { ask } from '../lib/confirm.svelte.js';
+  import { copyText } from '../lib/clipboard.js';
+  import { tr, countServers } from '../lib/i18n.svelte.js';
   import Modal from '../components/Modal.svelte';
   import JsonEditor from '../components/JsonEditor.svelte';
   import ImportModal from '../components/ImportModal.svelte';
@@ -20,13 +23,15 @@
   let servers = $state([]);
   let selectedId = $state('');
   let subs = $state([]);
+  let loaded = $state(false);
   let search = $state('');
   let collapsed = $state({});
   let busy = $state(false);
 
   let showImport = $state(false);
 
-  let editing = $state(null); // {id, name, kind, json, link}
+  let renaming = $state(null); // {id, name}
+  let editing = $state(null); // {id, name, kind, json, before}
   let menuFor = $state('');
 
   const loadStatus = refreshStatus;
@@ -44,8 +49,7 @@
   }
 
   onMount(() => {
-    loadServers();
-    loadSubs();
+    Promise.all([loadServers(), loadSubs()]).then(() => (loaded = true));
     // while a test runs, every 1.5 s; otherwise every 6 s, which picks up
     // background test results (and keeps the pulses moving)
     let ticks = 0;
@@ -65,7 +69,7 @@
   const groups = $derived.by(() => {
     const q = search.trim().toLowerCase();
     const match = (s) =>
-      !q || [s.name, s.address, s.protocol, s.transport].some((v) => (v || '').toLowerCase().includes(q));
+      !q || [s.name, s.address, s.protocol, s.transport, s.security].some((v) => (v || '').toLowerCase().includes(q));
     const out = subs.map((sub) => ({ id: sub.id, sub, items: servers.filter((s) => s.subId === sub.id && match(s)) }));
     out.push({ id: '', sub: null, items: servers.filter((s) => !s.subId && match(s)) });
     return out.filter((g) => g.items.length > 0 || (g.sub && !q));
@@ -101,8 +105,7 @@
     try {
       await api.post(`/api/servers/${s.id}/select`);
       await loadStatus();
-      ok(`Connected to ${s.name}`);
-    } catch (e) {
+          } catch (e) {
       selectedId = prev;
       fail(e);
     } finally {
@@ -125,7 +128,7 @@
     refreshing[sub.id] = true;
     try {
       const r = await api.post(`/api/subscriptions/${sub.id}/refresh`);
-      ok(`${sub.name}: ${r.added} servers`);
+      ok(`${subName(sub)}: ${countServers(r.added)}`);
     } catch (e) {
       fail(e);
     }
@@ -134,43 +137,74 @@
     loadServers();
   }
 
-  async function openEdit(s) {
+  async function saveName() {
     try {
-      const r = await api.get(`/api/servers/${s.id}/config`);
-      editing = { id: s.id, name: r.name, kind: r.kind, link: r.link, json: JSON.stringify(r.json, null, 2) };
+      await api.put(`/api/servers/${renaming.id}`, { name: renaming.name.trim() });
+      renaming = null;
+      loadServers();
+      loadStatus();
     } catch (e) {
       fail(e);
     }
   }
 
-  async function saveEdit() {
+  async function openConfig(s) {
     try {
-      await api.put(`/api/servers/${editing.id}`, { name: editing.name, json: JSON.parse(editing.json) });
-      ok('Saved');
+      const r = await api.get(`/api/servers/${s.id}/config`);
+      const json = JSON.stringify(r.json, null, 2);
+      editing = { id: s.id, name: s.name, kind: r.kind, json, before: json };
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  async function saveConfig() {
+    try {
+      if (editing.json !== editing.before) {
+        await api.put(`/api/servers/${editing.id}`, { json: JSON.parse(editing.json) });
+        ok(tr('Saved', 'Сохранено'));
+        loadServers();
+        loadStatus();
+      }
       editing = null;
-      loadServers();
-      loadStatus();
     } catch (e) {
       fail(e);
     }
   }
 
   async function remove(s) {
-    if (!confirm(`Delete ${s.name}?`)) return;
+    const yes = await ask({
+      title: tr('Delete the server?', 'Удалить сервер?'),
+      text: s.subId ? tr(`${s.name}. The next update of its subscription brings it back.`, `${s.name}. Следующее обновление подписки вернёт его.`) : s.name,
+      accept: tr('Delete', 'Удалить'),
+      danger: true,
+    });
+    if (!yes) return;
     try {
       await api.del(`/api/servers/${s.id}`);
-      loadServers();
-      loadStatus();
     } catch (e) {
       fail(e);
     }
+    loadServers();
+    loadStatus();
   }
 
   function copyLink(s) {
-    navigator.clipboard?.writeText(s.link).then(() => ok('Link copied'), fail);
+    copyText(s.link).then(() => ok(tr('Link copied', 'Ссылка скопирована')), fail);
   }
 
+  const details = (s) => [...new Set([s.protocol, s.transport, s.security])].filter((x) => x && x !== 'none').join(' · ');
+
   const traffic = $derived(status?.traffic?.total);
+  // seconds of the uptime, between two polls
+  let clock = $state(0);
+  $effect(() => {
+    if (!running) return;
+    const t = setInterval(() => clock++, 1000);
+    return () => clearInterval(t);
+  });
+  const uptime = $derived((clock, duration(status?.xray?.startedAt)));
+
   // the numbers flow from one reading to the next instead of jumping every 2 s
   const flow = { duration: ms(T.slow), easing: ease };
   const downRate = Tween.of(() => traffic?.downRate || 0, flow);
@@ -212,110 +246,99 @@
       class:pending={status?.enabled && !running}
       disabled={busy || !status}
       onclick={toggle}
-      aria-label={status?.enabled ? 'Disconnect' : 'Connect'}
+      aria-label={status?.enabled ? tr('Disconnect', 'Отключить') : tr('Connect', 'Подключить')}
     >
       <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0" /></svg>
       <svg class="power-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" /></svg>
     </button>
-    <div class="hero-text">
-      <div class="hero-state">
-        {#if !status}
-          Loading…
-        {:else if running}
-          Connected
-        {:else if status.enabled}
-          Starting…
-        {:else}
-          Disconnected
+    <div class="hero-body">
+      <div class="hero-text">
+        <div class="hero-state">
+          {#if !status}
+            …
+          {:else if running}
+            {tr('Connected', 'Подключено')}
+          {:else if status.enabled}
+            {tr('Connecting…', 'Подключение…')}
+          {:else}
+            {tr('Disconnected', 'Отключено')}
+          {/if}
+        </div>
+        <div class="hero-server muted">{status ? status.selected?.name || tr('No server chosen', 'Сервер не выбран') : ''}</div>
+        {#if status?.xray?.lastError}
+          <div class="error-text small">{status.xray.lastError}</div>
         {/if}
       </div>
-      <div class="hero-server">
-        {#if status?.selected}
-          {status.selected.name}
-          <span class="chips">
-            <span class="chip">{status.selected.protocol}</span>
-            {#if status.selected.transport}<span class="chip">{status.selected.transport}</span>{/if}
-            {#if status.selected.security && status.selected.security !== 'none'}<span class="chip">{status.selected.security}</span>{/if}
-          </span>
-        {:else}
-          <span class="muted">No server selected — add a key or subscription below</span>
-        {/if}
-      </div>
-      {#if status?.xray?.lastError}
-        <div class="error-text small">{status.xray.lastError}</div>
+      {#if running}
+        <div class="hero-live" transition:slide={m(T.reveal)}>
+          <div class="hero-stats">
+            <div><span class="label"><span class="tint-down"><Icon name="down" size={13} /></span>{tr('Download', 'Приём')}</span><b>{speed(downRate.current)}</b><span class="muted small">{bytes(traffic?.down)}</span></div>
+            <div><span class="label"><span class="tint-up"><Icon name="up" size={13} /></span>{tr('Upload', 'Отдача')}</span><b>{speed(upRate.current)}</b><span class="muted small">{bytes(traffic?.up)}</span></div>
+            <div><span class="label">{tr('Time', 'Время')}</span><b>{uptime}</b><span class="muted small">{tr('since', 'с')} {time(status.xray.startedAt)}</span></div>
+            <div>
+              <span class="label">{tr('CPU', 'Процессор')}</span>
+              <b>{status.cpu?.ok ? `${cpuRouter.current.toFixed(0)}%` : '—'}</b>
+              <span class="muted small">Xray {status.cpu?.ok ? `${status.cpu.xray.toFixed(0)}%` : '—'}{status.traffic?.memoryMb ? ` · ${status.traffic.memoryMb.toFixed(0)} ${tr('MB', 'МБ')}` : ''}</span>
+            </div>
+          </div>
+          <SpeedChart />
+        </div>
       {/if}
     </div>
   </div>
-  {#if running}
-    <div class="hero-live" transition:slide={m(T.reveal)}>
-    <div class="hero-stats">
-      <div><span class="label"><Icon name="down" size={13} />Download</span><b>{speed(downRate.current)}</b><span class="muted small">{bytes(traffic?.down)} total</span></div>
-      <div><span class="label"><Icon name="up" size={13} />Upload</span><b>{speed(upRate.current)}</b><span class="muted small">{bytes(traffic?.up)} total</span></div>
-      <div><span class="label">Uptime</span><b>{duration(status.xray.startedAt)}</b><span class="muted small">since {time(status.xray.startedAt)}</span></div>
-      <div title="Load across all {status.cpu?.cores || ''} cores of the router">
-        <span class="label">Router CPU</span>
-        <b>{status.cpu?.ok ? `${cpuRouter.current.toFixed(0)}%` : '—'}</b>
-        <span class="muted small">Xray {status.cpu?.ok ? `${status.cpu.xray.toFixed(0)}%` : '—'}{status.traffic?.memoryMb ? `, ${status.traffic.memoryMb.toFixed(0)} MB` : ''}</span>
-      </div>
-    </div>
-    <SpeedChart />
-    {#if balancerShown}
-      <div transition:slide={m(T.reveal)}>
-        <BalancerHealth nodes={status.balancer || []} picks={status.balancerPick || []} observatory={status.traffic?.observatory} outbounds={status.traffic?.outbounds} />
-      </div>
-    {/if}
+  {#if running && balancerShown}
+    <div transition:slide={m(T.reveal)}>
+      <BalancerHealth nodes={status.balancer || []} picks={status.balancerPick || []} observatory={status.traffic?.observatory} outbounds={status.traffic?.outbounds} />
     </div>
   {/if}
 </section>
 
 {#if status?.defaultPass}
-  <div class="banner warn">You are using the default password. <a href="#/settings">Change it in Settings</a>.</div>
+  <div class="banner warn">{tr('The password is still the default one.', 'Пароль всё ещё стандартный.')} <a href="#/settings">{tr('Change it in Settings', 'Сменить в настройках')}</a></div>
 {/if}
 
 <div class="toolbar">
-  <input class="search" placeholder="Search servers" aria-label="Search servers" bind:value={search} />
+  <input class="search" placeholder={tr('Search servers', 'Найти сервер')} aria-label={tr('Search servers', 'Найти сервер')} bind:value={search} />
+  <div class="spacer"></div>
+  <button onclick={() => test([])} disabled={!servers.length}><Icon name="pulse" />{tr('Test all', 'Проверить все')}</button>
+  <button class="primary" onclick={() => (showImport = true)}><Icon name="plus" />{tr('Add', 'Добавить')}</button>
 </div>
 
-{#if !servers.length && !subs.length}
+{#if loaded && !servers.length && !subs.length}
   <div class="empty card">
-    <h3>No servers yet</h3>
-    <p class="muted">Add a subscription URL, share links (vless://, vmess://, trojan://, ss://, hy2://) or a complete Xray JSON config.</p>
-    <button class="primary" onclick={() => (showImport = true)}><Icon name="plus" />Add servers</button>
+    <h3>{tr('No servers yet', 'Серверов пока нет')}</h3>
+    <p class="muted">{tr('Add a subscription address, a server link (vless, vmess, trojan, ss, hy2) or an Xray config.', 'Добавьте адрес подписки, ссылку на сервер (vless, vmess, trojan, ss, hy2) или конфиг Xray.')}</p>
+    <button class="primary" onclick={() => (showImport = true)}>{tr('Add', 'Добавить')}</button>
   </div>
-{/if}
-
+{:else if loaded}
+<div class="card list">
 {#each groups as g (g.id)}
+  {@const name = g.sub ? subName(g.sub) : tr('Added by hand', 'Добавлены вручную')}
   <section class="group">
     <header class="group-head">
       <button class="group-toggle" aria-expanded={!collapsed[g.id]} onclick={() => (collapsed[g.id] = !collapsed[g.id])}>
         <span class="caret" class:closed={collapsed[g.id]}><Icon name="chevron" /></span>
-        <span class="group-name">{g.sub ? g.sub.name || g.sub.url : 'Manual'}</span>
-        <span class="muted small">{g.items.length}</span>
+        <span class="group-name">{name}</span>
+        <span class="muted">{g.items.length}</span>
       </button>
-      {#if g.sub}
-        {@const u = usage(g.sub)}
-        <div class="group-meta small">
-          {#if g.sub.total}
-            <span class="usage"><span class="usage-bar"><span style="width:{u.pct}%"></span></span>{bytes(u.used)} / {bytes(g.sub.total)}</span>
-          {:else if u.used}
-            <span>{bytes(u.used)} used</span>
-          {/if}
-          {#if g.sub.expire}<span class:error-text={g.sub.expire * 1000 < Date.now()}>until {date(g.sub.expire)}</span>{/if}
+      <div class="group-meta small muted">
+        {#if g.sub}
+          {@const u = usage(g.sub)}
+          {#if g.sub.total}<span>{bytes(u.used)} / {bytes(g.sub.total)}</span>{/if}
+          {#if g.sub.expire}<span class:error-text={g.sub.expire * 1000 < Date.now()}>{g.sub.expire * 1000 < Date.now() ? tr('ended', 'закончилась') : tr('until', 'до')} {date(g.sub.expire)}</span>{/if}
           {#if g.sub.lastError}
-            <span class="warn-text with-icon" title={g.sub.lastError}><Icon name="alert" size={14} />Update failed</span>
+            <span class="warn-text with-icon" role="img" aria-label={g.sub.lastError} title={g.sub.lastError}><Icon name="alert" size={14} /><span class="wide-only">{tr('not updated', 'не обновилась')}</span></span>
           {:else}
-            <span class="muted">updated {ago(g.sub.lastUpdate)}</span>
+            <span>{ago(g.sub.lastUpdate)}</span>
           {/if}
-        </div>
-      {:else}
-        <div class="spacer"></div>
-      {/if}
-      <button class="icon ghost-icon" class:beating={g.items.some((s) => s.testing)} onclick={() => test(g.items.map((s) => s.id))} disabled={!g.items.length} aria-label="Test delay of every server in {g.sub ? g.sub.name || 'this subscription' : 'Manual'}" title="Test delay"><Icon name="pulse" /></button>
+        {/if}
+      </div>
       {#if g.sub}
-        <button class="icon ghost-icon" class:spinning={refreshing[g.sub.id]} disabled={refreshing[g.sub.id]} onclick={() => refreshSub(g.sub)} aria-label="Update {g.sub.name || 'subscription'}" title="Update subscription"><Icon name="refresh" /></button>
+        <button class="icon" class:spinning={refreshing[g.sub.id]} disabled={refreshing[g.sub.id]} onclick={() => refreshSub(g.sub)} aria-label="{tr('Update the subscription', 'Обновить подписку')}: {name}" title={tr('Update the subscription', 'Обновить подписку')}><Icon name="refresh" /></button>
       {/if}
+      <button class="icon" class:beating={g.items.some((s) => s.testing)} onclick={() => test(g.items.map((s) => s.id))} disabled={!g.items.length} aria-label="{tr('Test the delay', 'Проверить задержку')}: {name}" title={tr('Test the delay', 'Проверить задержку')}><Icon name="pulse" /></button>
     </header>
-    {#if g.sub?.announce}<div class="banner info small">{g.sub.announce}</div>{/if}
+    {#if g.sub?.announce}<div class="small group-note">{g.sub.announce}</div>{/if}
     {#if !collapsed[g.id]}
       <div class="server-list" transition:slide={m(T.reveal)} use:lens={{ key: selectedId, selector: `[data-id="${selectedId}"]` }}>
         <span class="lens" aria-hidden="true"></span>
@@ -331,63 +354,66 @@
             onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(s); } }}
           >
             <span class="dot" class:live={s.id === selectedId && running}></span>
-            <div class="server-main">
+            <div class="server-main" title={s.address ? `${s.address}${s.port ? `:${s.port}` : ''}` : undefined}>
               <div class="server-name">{s.name}</div>
-              <div class="server-sub muted small">
-                <span class="chip">{s.protocol}</span>
-                {#if s.transport}<span class="chip">{s.transport}</span>{/if}
-                {#if s.security && s.security !== 'none'}<span class="chip">{s.security}</span>{/if}
-                {#if s.kind === 'json'}<span class="chip accent">Xray JSON</span>{/if}
-                <span class="addr">{s.address}{s.port ? `:${s.port}` : ''}</span>
-              </div>
+              <div class="server-sub muted small">{details(s)}</div>
             </div>
             <DelaySpark history={s.history} />
-            <button class="delay {delayClass(s.delay)}" onclick={(e) => { e.stopPropagation(); test([s.id]); }} title="Test delay">
+            <button class="delay {delayClass(s.delay)}" onclick={(e) => { e.stopPropagation(); test([s.id]); }} title={tr('Test the delay', 'Проверить задержку')}>
               {#if s.testing}
-                <span class="shimmer" aria-label="Testing"></span>
+                <span class="shimmer" aria-label={tr('Testing', 'Проверяется')}></span>
               {:else}
                 {#key s.delay}<span in:fade={m(T.mid)}>{delayText(s.delay)}</span>{/key}
               {/if}
             </button>
             <div class="menu-wrap">
-              <button class="icon" aria-label="More actions for {s.name}" aria-expanded={menuFor === s.id} onclick={(e) => { e.stopPropagation(); menuFor = menuFor === s.id ? '' : s.id; }}><Icon name="more" size={18} /></button>
+              <button class="icon" aria-label="{tr('More', 'Ещё')}: {s.name}" aria-expanded={menuFor === s.id} onclick={(e) => { e.stopPropagation(); menuFor = menuFor === s.id ? '' : s.id; }}><Icon name="more" size={18} /></button>
               {#if menuFor === s.id}
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                 <div class="menu" in:scale={m(T.mid, spring, { start: 0.92 })} out:fade={m(T.fast)} onclick={(e) => { e.stopPropagation(); menuFor = ''; }}>
-                  <button onclick={() => openEdit(s)}>Edit</button>
-                  {#if s.link}<button onclick={() => copyLink(s)}>Copy link</button>{/if}
-                  <button class="danger" onclick={() => remove(s)}>Delete</button>
+                  <button onclick={() => (renaming = { id: s.id, name: s.name })}>{tr('Rename', 'Переименовать')}</button>
+                  {#if s.link}<button onclick={() => copyLink(s)}>{tr('Copy link', 'Скопировать ссылку')}</button>{/if}
+                  <button onclick={() => openConfig(s)}>{tr('Config (JSON)', 'Конфиг (JSON)')}</button>
+                  <button class="danger" onclick={() => remove(s)}>{tr('Delete', 'Удалить')}</button>
                 </div>
               {/if}
             </div>
           </div>
         {:else}
-          <div class="muted small pad">No servers{g.sub?.lastError ? `: ${g.sub.lastError}` : ''}</div>
+          <div class="muted small pad">{g.sub?.lastError || countServers(0)}</div>
         {/each}
       </div>
     {/if}
   </section>
+{:else}
+  <div class="muted center pad">{tr('Nothing found', 'Ничего не найдено')}</div>
 {/each}
+</div>
+{/if}
 
 {#if showImport}
   <ImportModal onClose={() => (showImport = false)} onDone={() => Promise.all([loadServers(), loadSubs(), loadStatus()])} />
 {/if}
 
-{#if editing}
-  <Modal title="Edit server" wide onClose={() => (editing = null)}>
-    <label>
-      Name
-      <input bind:value={editing.name} />
-    </label>
-    <div class="label mt">{editing.kind === 'json' ? 'Complete Xray config' : 'Xray outbound'}</div>
-    {#if editing.kind === 'json'}
-      <p class="muted small">Its inbounds are replaced by the TUN when it runs; routing, DNS, balancers and observatory are used as they are.</p>
-    {/if}
-    <JsonEditor bind:value={editing.json} rows={22} />
+{#if renaming}
+  <Modal title={tr('Rename', 'Переименовать')} onClose={() => (renaming = null)}>
+    <!-- svelte-ignore a11y_autofocus -->
+    <input bind:value={renaming.name} aria-label={tr('Name', 'Название')} autofocus onkeydown={(e) => e.key === 'Enter' && renaming.name.trim() && saveName()} />
     {#snippet footer()}
       <div class="spacer"></div>
-      <button class="ghost" onclick={() => (editing = null)}>Cancel</button>
-      <button class="primary" onclick={saveEdit}>Save</button>
+      <button onclick={() => (renaming = null)}>{tr('Cancel', 'Отмена')}</button>
+      <button class="primary" disabled={!renaming.name.trim()} onclick={saveName}>{tr('Save', 'Сохранить')}</button>
+    {/snippet}
+  </Modal>
+{/if}
+
+{#if editing}
+  <Modal title={editing.name} wide onClose={() => (editing = null)}>
+    <JsonEditor bind:value={editing.json} rows={22} label={tr('Config (JSON)', 'Конфиг (JSON)')} />
+    {#snippet footer()}
+      <div class="spacer"></div>
+      <button onclick={() => (editing = null)}>{tr('Cancel', 'Отмена')}</button>
+      <button class="primary" onclick={saveConfig}>{tr('Save', 'Сохранить')}</button>
     {/snippet}
   </Modal>
 {/if}

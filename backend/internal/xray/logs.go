@@ -11,12 +11,18 @@ import (
 )
 
 // LogBuffer keeps the last lines of Xray and app output for the UI, in a ring.
+// It lives in memory only: the log is never written to the router's flash.
 type LogBuffer struct {
 	mu    sync.Mutex
 	lines []LogLine // line n is at (n-1) % max
 	next  int64     // number of the last line
+	first int64     // number of the oldest line still kept
+	size  int       // bytes of text in the kept lines
 	max   int
 }
+
+// maxLogBytes bounds the log of long lines, where max lines would be too much for a small router.
+const maxLogBytes = 1 << 20
 
 type LogLine struct {
 	N    int64  `json:"n"`
@@ -24,7 +30,7 @@ type LogLine struct {
 	Text string `json:"text"`
 }
 
-func NewLogBuffer(max int) *LogBuffer { return &LogBuffer{max: max} }
+func NewLogBuffer(max int) *LogBuffer { return &LogBuffer{max: max, first: 1} }
 
 // Add writes a line to the buffer and to stdout, for the container log
 // (RouterOS: logging=yes). Credentials in the app's own lines are masked.
@@ -37,6 +43,13 @@ func (b *LogBuffer) Add(text string) {
 	fmt.Fprintln(os.Stdout, text)
 	b.next++
 	l := LogLine{N: b.next, T: time.Now().UnixMilli(), Text: text}
+	b.size += len(text)
+	for b.next-b.first >= int64(b.max) || b.size > maxLogBytes && b.first < b.next {
+		old := &b.lines[(b.first-1)%int64(b.max)]
+		b.size -= len(old.Text)
+		old.Text = ""
+		b.first++
+	}
 	if len(b.lines) < b.max {
 		b.lines = append(b.lines, l)
 	} else {
@@ -48,7 +61,7 @@ func (b *LogBuffer) Add(text string) {
 func (b *LogBuffer) Since(n int64) []LogLine {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	n = max(n, b.next-int64(len(b.lines)))
+	n = max(n, b.first-1)
 	out := make([]LogLine, 0, max(0, b.next-n))
 	for i := n; i < b.next; i++ {
 		out = append(out, b.lines[i%int64(b.max)])

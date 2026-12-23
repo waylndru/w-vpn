@@ -111,3 +111,21 @@ func TestExplain(t *testing.T) {
 		}
 	}
 }
+
+func TestLogBufferBytes(t *testing.T) {
+	b := NewLogBuffer(3000)
+	line := strings.Repeat("a", maxLogLine)
+	for i := 0; i < 1000; i++ {
+		b.Add(line)
+	}
+	l := b.Since(0)
+	if want := maxLogBytes / maxLogLine; len(l) != want || l[len(l)-1].N != 1000 || l[0].N != int64(1000-want+1) || l[0].Text != line {
+		t.Fatalf("%d lines kept, %d to %d", len(l), l[0].N, l[len(l)-1].N)
+	}
+	for i := 0; i < 5000; i++ {
+		b.Add("b")
+	}
+	if l = b.Since(0); len(l) != 3000 || l[0].N != 3001 || l[0].Text != "b" || b.size != 3000 {
+		t.Fatalf("%d lines kept from %d, %d bytes", len(l), l[0].N, b.size)
+	}
+}

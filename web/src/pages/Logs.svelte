@@ -1,16 +1,21 @@
 <script>
   import { onMount, tick } from 'svelte';
   import { api } from '../lib/api.js';
+  import { ok, fail } from '../lib/toast.svelte.js';
+  import { copyText } from '../lib/clipboard.js';
+  import { tr } from '../lib/i18n.svelte.js';
 
   let lines = $state([]);
   let last = 0;
+  let polling = false; // one at a time, or the same lines come twice
   let paused = $state(false);
   let filter = $state('');
   let follow = $state(true);
   let box;
 
   async function poll() {
-    if (paused || document.hidden) return;
+    if (paused || polling || document.hidden) return;
+    polling = true;
     try {
       const r = await api.get(`/api/logs?since=${last}`);
       if (r.lines.length) {
@@ -22,6 +27,7 @@
         }
       }
     } catch {}
+    polling = false;
   }
 
   onMount(() => {
@@ -55,7 +61,11 @@
   }
 
   function time(ms) {
-    return new Date(ms).toLocaleTimeString();
+    return new Date(ms).toLocaleTimeString('ru-RU'); // 24 hours in both languages
+  }
+
+  function copyAll() {
+    copyText(shown.map((l) => `${time(l.t)} ${l.text}`).join('\n')).then(() => ok(tr('Copied', 'Скопировано')), fail);
   }
 
   function onScroll() {
@@ -64,15 +74,14 @@
 </script>
 
 <div class="page-head">
-  <h2>Logs</h2>
+  <h2>{tr('Log', 'Журнал')}</h2>
   <div class="row">
-    <input class="search" placeholder="Filter" bind:value={filter} />
-    <button class="ghost" onclick={() => (paused = !paused)}>{paused ? 'Resume' : 'Pause'}</button>
-    <button class="ghost" onclick={() => (lines = [])}>Clear</button>
+    <input class="search" placeholder={tr('Filter', 'Фильтр')} aria-label={tr('Filter', 'Фильтр')} bind:value={filter} />
+    <button onclick={() => (paused = !paused)}>{paused ? tr('Resume', 'Продолжить') : tr('Pause', 'Пауза')}</button>
+    <button onclick={() => (lines = [])}>{tr('Clear', 'Очистить')}</button>
+    <button onclick={copyAll}>{tr('Copy all', 'Скопировать всё')}</button>
   </div>
 </div>
-<p class="muted small">Xray and app messages. Log level and the access log (one line per connection) are set in Settings.</p>
-
 <div class="logbox mono" bind:this={box} onscroll={onScroll}>
   {#each shown as l (l.n)}
     {@const p = parse(l.text)}
@@ -82,6 +91,6 @@
       <span class="log-msg">{#if p.mod}<span class="log-mod">{p.mod}{p.conn ? ` #${p.conn.slice(-4)}` : ''}</span>{/if}{p.msg}</span>
     </div>
   {:else}
-    <div class="muted pad">No messages yet.</div>
+    <div class="muted pad">{tr('Nothing here yet', 'Здесь пока пусто')}</div>
   {/each}
 </div>

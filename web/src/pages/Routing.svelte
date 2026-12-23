@@ -2,102 +2,122 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { ok, fail } from '../lib/toast.svelte.js';
+  import { tr } from '../lib/i18n.svelte.js';
+  import { putSettings } from '../lib/settings.js';
+  import { presets, presetOf } from '../lib/presets.js';
   import JsonEditor from '../components/JsonEditor.svelte';
+  import Seg from '../components/Seg.svelte';
 
-  // Outbound tags available to rules for share-link servers.
-  const presets = {
-    'Proxy everything': {
-      domainStrategy: 'IPIfNonMatch',
-      rules: [
-        { type: 'field', ip: ['geoip:private'], outboundTag: 'direct' },
-        { type: 'field', domain: ['geosite:private'], outboundTag: 'direct' },
-      ],
-    },
-    'Bypass Russia': {
-      domainStrategy: 'IPIfNonMatch',
-      rules: [
-        { type: 'field', ip: ['geoip:private'], outboundTag: 'direct' },
-        { type: 'field', domain: ['geosite:private'], outboundTag: 'direct' },
-        { type: 'field', protocol: ['bittorrent'], outboundTag: 'direct' },
-        { type: 'field', domain: ['geosite:category-ru', 'geosite:ru-available-only-inside', 'regexp:.*\\.ru$', 'regexp:.*\\.xn--p1ai$'], outboundTag: 'direct' },
-        { type: 'field', ip: ['geoip:ru'], outboundTag: 'direct' },
-      ],
-    },
-    'Only blocked sites': {
-      domainStrategy: 'IPIfNonMatch',
-      rules: [
-        { type: 'field', ip: ['geoip:private'], outboundTag: 'direct' },
-        { type: 'field', domain: ['geosite:ru-blocked'], outboundTag: 'proxy' },
-        { type: 'field', ip: ['geoip:ru-blocked'], outboundTag: 'proxy' },
-        { type: 'field', network: 'tcp,udp', outboundTag: 'direct' },
-      ],
-    },
-  };
-
-  let settings = $state(null);
-  let routing = $state('');
+  let loaded = $state(false);
+  let choice = $state('all');
+  let rules = $state('');
   let dns = $state('');
+  let saved = $state({ choice: 'all', rules: '', dns: '' });
   let saving = $state(false);
+
+  const pretty = (v) => JSON.stringify(v ?? {}, null, 2);
+  const dirty = $derived(loaded && (rules !== saved.rules || dns !== saved.dns));
 
   onMount(async () => {
     try {
-      settings = await api.get('/api/settings');
-      routing = JSON.stringify(settings.linkRouting, null, 2);
-      dns = JSON.stringify(settings.linkDns, null, 2);
+      const s = await api.get('/api/settings');
+      saved = { choice: presetOf(s.linkRouting), rules: pretty(s.linkRouting), dns: pretty(s.linkDns) };
+      ({ choice, rules, dns } = saved);
+      loaded = true;
     } catch (e) {
       fail(e);
     }
   });
 
-  function usePreset(name) {
-    routing = JSON.stringify(presets[name], null, 2);
+  // a ready-made set works at once; own rules are written first
+  async function pick(id) {
+    choice = id;
+    if (id === 'own') return;
+    rules = pretty(presets[id]);
+    if (!(await store({ linkRouting: presets[id] }))) ({ rules, choice } = saved);
+  }
+
+  function parse(text, what) {
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      throw new Error(`${what}: ${e.message}`);
+    }
   }
 
   async function save() {
-    saving = true;
     try {
-      await api.put('/api/settings', { ...settings, linkRouting: JSON.parse(routing), linkDns: JSON.parse(dns) });
-      ok('Routing saved');
+      await store({ linkRouting: parse(rules, tr('Rules', 'Правила')), linkDns: parse(dns, 'DNS') });
     } catch (e) {
       fail(e);
+    }
+  }
+
+  async function store(changes) {
+    saving = true;
+    try {
+      await putSettings(changes);
+      saved = { choice, rules, dns: changes.linkDns ? dns : saved.dns };
+      ok(tr('Saved', 'Сохранено'));
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
     } finally {
       saving = false;
     }
   }
+
+  const options = $derived([
+    ['all', tr('All through the VPN', 'Всё через VPN')],
+    ['russia', tr('Russia direct', 'Россия напрямую')],
+    ['blocked', tr('Only blocked sites', 'Только заблокированное')],
+    ['own', tr('Own rules', 'Свои правила')],
+  ]);
+  const hints = $derived({
+    all: tr('Only the local network stays direct.', 'Напрямую остаётся только локальная сеть.'),
+    russia: tr('Russian sites and addresses and torrents go past the VPN.', 'Российские сайты и адреса, а также торренты идут мимо VPN.'),
+    blocked: tr('Sites blocked in Russia go through the VPN, the rest direct.', 'Через VPN идут сайты, заблокированные в России, остальное напрямую.'),
+    own: tr(
+      'The Xray "routing" object. Tags: proxy is the server, direct is past the VPN, block. What no rule names goes to proxy.',
+      'Объект routing из Xray. Теги: proxy это сервер, direct мимо VPN, block запрет. Всё, чего нет в правилах, идёт в proxy.',
+    ),
+  });
 </script>
 
 <div class="page-head">
-  <h2>Routing</h2>
-  <button class="primary" disabled={saving || !settings} onclick={save}>{saving ? 'Saving…' : 'Save'}</button>
-</div>
-
-<div class="banner info">
-  These rules apply to servers added from <b>share links</b>. Servers from <b>Xray JSON</b> (Remnawave templates) use the routing,
-  DNS and balancers of their own config. To keep traffic out of the tunnel at the router instead, use address lists in the router's mangle rules.
-</div>
-
-{#if settings}
-  <section class="card">
-    <div class="section-head">
-      <h3>Rules</h3>
-      <div class="presets">
-        {#each Object.keys(presets) as p}
-          <button class="ghost small" onclick={() => usePreset(p)}>{p}</button>
-        {/each}
-      </div>
+  <h2>{tr('Routing', 'Маршруты')}</h2>
+  {#if dirty}
+    <div class="row">
+      <button onclick={() => ({ choice, rules, dns } = saved)}>{tr('Cancel', 'Отмена')}</button>
+      <button class="primary" disabled={saving} onclick={save}>{tr('Save', 'Сохранить')}</button>
     </div>
-    <p class="muted small">
-      Xray <code>routing</code> object. Outbound tags: <code>proxy</code> (the server), <code>direct</code>, <code>block</code>.
-      Traffic no rule matches goes to <code>proxy</code>. Geo categories come from the geo files in Settings.
-    </p>
-    <JsonEditor bind:value={routing} rows={20} />
+  {/if}
+</div>
+
+<p class="muted plain">
+  {tr(
+    'For servers added by a link. Servers that come as Xray JSON follow the rules of their provider. What reaches the tunnel at all is decided by the router: its address lists and mangle rules.',
+    'Для серверов, добавленных ссылкой. Серверы в формате Xray JSON работают по правилам провайдера. Что вообще попадёт в туннель, решает сам роутер: списки адресов и правила mangle.',
+  )}
+</p>
+
+{#if loaded}
+  <section class="card">
+    <h3>{tr('Where traffic goes', 'Куда идёт трафик')}</h3>
+    <Seg {options} value={choice} onpick={pick} disabled={saving} label={tr('Where traffic goes', 'Куда идёт трафик')} />
+    <p class="muted small mt">{hints[choice]}</p>
+    {#if choice === 'own'}<div class="mt"><JsonEditor bind:value={rules} rows={18} label={tr('Own rules', 'Свои правила')} /></div>{/if}
   </section>
 
   <section class="card">
     <h3>DNS</h3>
     <p class="muted small">
-      Xray <code>dns</code> object, used to resolve domains for routing and, if enabled in Settings, to answer the LAN's DNS queries.
+      {tr(
+        'The Xray "dns" object: how names are found for the rules and, if the DNS server is on in Settings, for the local network.',
+        'Объект dns из Xray: как определяются адреса для правил и, если в настройках включён DNS-сервер, для локальной сети.',
+      )}
     </p>
-    <JsonEditor bind:value={dns} rows={10} />
+    <JsonEditor bind:value={dns} rows={9} label="DNS" />
   </section>
 {/if}

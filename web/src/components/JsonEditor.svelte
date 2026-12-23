@@ -1,8 +1,11 @@
 <script>
   import Icon from './Icon.svelte';
+  import { tr } from '../lib/i18n.svelte.js';
+  import { copyText } from '../lib/clipboard.js';
+  import { ok, fail } from '../lib/toast.svelte.js';
   // A plain textarea for JSON with validation and formatting. Tabs indent
   // instead of leaving the field.
-  let { value = $bindable(''), rows = 18, readonly = false } = $props();
+  let { value = $bindable(''), rows = 18, readonly = false, label = 'JSON' } = $props();
 
   const error = $derived.by(() => {
     if (!value.trim()) return '';
@@ -32,15 +35,17 @@
 </script>
 
 <div class="json-editor">
-  <textarea class="mono" spellcheck="false" {rows} {readonly} bind:value onkeydown={onKey}></textarea>
+  <textarea class="mono" spellcheck="false" {rows} {readonly} aria-label={label} bind:value onkeydown={onKey}></textarea>
   <div class="json-bar">
     {#if error}
       <span class="error-text small with-icon"><Icon name="alert" size={14} />{error}</span>
     {:else if value.trim()}
-      <span class="ok-text small">✓ valid JSON</span>
+      <span class="ok-text small">✓ JSON</span>
     {/if}
+    <div class="spacer"></div>
+    <button class="small" type="button" onclick={() => copyText(value).then(() => ok(tr('Copied', 'Скопировано')), fail)}>{tr('Copy', 'Скопировать')}</button>
     {#if !readonly}
-      <button class="ghost small" type="button" onclick={format} disabled={!!error}>Format</button>
+      <button class="small" type="button" onclick={format} disabled={!!error}>{tr('Format', 'Выровнять')}</button>
     {/if}
   </div>
 </div>
