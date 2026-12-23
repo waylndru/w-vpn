@@ -264,13 +264,9 @@
     <h3>{tr('Log', 'Журнал')}</h3>
     <p class="muted small">{tr('Kept in memory only, the newest 3000 lines: nothing is written to the disk. A restart clears it.', 'Хранится только в памяти, последние 3000 строк: на диск ничего не пишется. После перезапуска начинается заново.')}</p>
     <label class="line">
-      <span class="line-text">{tr('What Xray writes', 'Что пишет Xray')}</span>
+      <span class="line-text">{tr('Log level', 'Уровень логирования')}</span>
       <select class="pick" bind:value={s.logLevel} onchange={() => flip('logLevel')}>
-        <option value="none">{tr('Nothing', 'Ничего')}</option>
-        <option value="error">{tr('Errors', 'Ошибки')}</option>
-        <option value="warning">{tr('Errors and warnings', 'Ошибки и предупреждения')}</option>
-        <option value="info">{tr('In detail', 'Подробно')}</option>
-        <option value="debug">{tr('Everything (debug)', 'Всё (для отладки)')}</option>
+        {#each ['debug', 'info', 'warning', 'error', 'none'] as l}<option value={l}>{l}</option>{/each}
       </select>
     </label>
     <Switch bind:checked={s.accessLog} onchange={() => flip('accessLog')} title={tr('List every connection', 'Записывать все соединения')}

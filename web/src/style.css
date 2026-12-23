@@ -174,7 +174,7 @@ label.line > :is(input, select) { flex-shrink: 0; }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 8px; color: var(--text); font-size: 14px; line-height: 20px; }
 .field label { margin: 0; color: inherit; font-size: inherit; }
 .row.tight { flex-wrap: nowrap; }
-select.pick { width: 240px; max-width: 55vw; }
+select.pick { width: 170px; }
 input[type='checkbox'].switch {
   width: 40px; height: 20px; border-radius: 10px; border-color: var(--muted); box-shadow: none; position: relative;
   background: transparent;
