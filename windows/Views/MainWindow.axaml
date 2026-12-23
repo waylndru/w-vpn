@@ -6,10 +6,17 @@
   <Window.DataTemplates>
     <DataTemplate DataType="vm:ServersPage"><v:ServersView /></DataTemplate>
     <DataTemplate DataType="vm:SubscriptionsPage"><v:SubscriptionsView /></DataTemplate>
+    <DataTemplate DataType="vm:RoutesPage"><v:RoutesView /></DataTemplate>
     <DataTemplate DataType="vm:LogsPage"><v:LogsView /></DataTemplate>
     <DataTemplate DataType="vm:SettingsPage"><v:SettingsView /></DataTemplate>
     <DataTemplate DataType="vm:ConfirmDialog"><TextBlock Text="{Binding Text}" TextWrapping="Wrap" /></DataTemplate>
     <DataTemplate DataType="vm:NameDialog"><TextBox Text="{Binding Name}" /></DataTemplate>
+    <DataTemplate DataType="vm:JsonDialog">
+      <StackPanel Spacing="8">
+        <TextBox Classes="code" Height="340" Text="{Binding Text}" AutomationProperties.Name="{x:Static l:L.ServerJson}" />
+        <Button HorizontalAlignment="Left" Content="{x:Static l:L.CopyText}" Click="CopyJson" />
+      </StackPanel>
+    </DataTemplate>
     <DataTemplate DataType="vm:AddDialog">
       <StackPanel Spacing="6">
         <TextBlock Classes="small muted" Text="{x:Static l:L.AddText}" />
@@ -46,6 +53,9 @@
             <Button Classes="nav" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=Subscriptions}" Command="{Binding GoCommand}" CommandParameter="Subscriptions">
               <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconSubs}" /></Viewbox><TextBlock Text="{x:Static l:L.Subscriptions}" VerticalAlignment="Center" /></StackPanel>
             </Button>
+            <Button Classes="nav" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=Routes}" Command="{Binding GoCommand}" CommandParameter="Routes">
+              <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconRoutes}" /></Viewbox><TextBlock Text="{x:Static l:L.Routes}" VerticalAlignment="Center" /></StackPanel>
+            </Button>
             <Button Classes="nav" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=Logs}" Command="{Binding GoCommand}" CommandParameter="Logs">
               <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconLogs}" /></Viewbox><TextBlock Text="{x:Static l:L.Logs}" VerticalAlignment="Center" /></StackPanel>
             </Button>
@@ -79,7 +89,7 @@
     </Grid>
 
     <Panel IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource Veil}">
-      <c:Glass Name="DialogPane" Solid="True" Radius="20" Width="480" VerticalAlignment="Center">
+      <c:Glass Name="DialogPane" Solid="True" Radius="20" Width="{Binding Dialog.Width, FallbackValue=480}" VerticalAlignment="Center">
         <ContentControl Content="{Binding Dialog}">
           <ContentControl.ContentTemplate>
             <DataTemplate DataType="vm:Dialog">

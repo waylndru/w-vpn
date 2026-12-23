@@ -158,6 +158,7 @@ func narrowForTest(cfg []byte) ([]byte, error) {
 	delete(m, "dns")
 	delete(m, "stats")
 	delete(m, "policy")
+	delete(m, "geodata") // no routing is left that reads the files
 	return json.Marshal(m)
 }
 

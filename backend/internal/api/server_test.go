@@ -261,3 +261,24 @@ func TestWebLinkWorksOnce(t *testing.T) {
 		t.Error("the key worked twice")
 	}
 }
+
+func TestBackupLeavesHWIDAlone(t *testing.T) {
+	s := testServer(t)
+	set := func(id string) {
+		_ = s.store.Update(func(st *store.State) error { st.Settings.HWID = id; return nil })
+	}
+	set("one")
+	b := call(s.handleBackup, "", "").Body.String()
+	if strings.Contains(b, `"one"`) {
+		t.Error("the backup holds the HWID")
+	}
+	set("two")
+	for _, body := range []string{b, strings.Replace(b, `"hwid":""`, `"hwid":"old"`, 1)} { // older versions wrote it
+		if w := call(s.handleRestore, "", body); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		if got := s.store.Get().Settings.HWID; got != "two" {
+			t.Errorf("HWID became %q", got)
+		}
+	}
+}

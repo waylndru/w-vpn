@@ -216,6 +216,9 @@
         {/each}
       {/if}
     </div>
+    {#each system?.geoBrought ?? [] as f}
+      <p class="muted small mt">{f.file} of {f.from.join(', ')}: {f.size ? `${bytes(f.size)}, ${ago(f.modified)}` : 'downloaded when needed'}</p>
+    {/each}
   </section>
 {/if}
 

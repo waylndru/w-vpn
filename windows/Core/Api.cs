@@ -42,9 +42,11 @@ public sealed class Api
 
     public Api(HttpMessageHandler handler) =>
         // adding a subscription and changing a server may take long; the service has its own limits
-        http = new HttpClient(handler) { BaseAddress = new Uri("http://w-vpn/api/"), Timeout = TimeSpan.FromMinutes(3) };
+        http = new HttpClient(handler) { BaseAddress = new Uri("http://w-vpn/api/"), Timeout = Timeout.InfiniteTimeSpan };
 
     public Task<T> Get<T>(string path, JsonTypeInfo<T> type) => Send(HttpMethod.Get, path, null, type);
+
+    public Task<string> GetText(string path) => Send(HttpMethod.Get, path, null);
 
     public Task Post(string path) => Send(HttpMethod.Post, path, "{}");
     public Task Post<B>(string path, B body, JsonTypeInfo<B> type) => Send(HttpMethod.Post, path, JsonSerializer.Serialize(body, type));
@@ -52,20 +54,25 @@ public sealed class Api
     public Task Put<B>(string path, B body, JsonTypeInfo<B> type) => Send(HttpMethod.Put, path, JsonSerializer.Serialize(body, type));
     public Task Delete(string path) => Send(HttpMethod.Delete, path, null);
 
+    /// <summary>For what downloads tens of megabytes: geo files, Xray.</summary>
+    public Task<string> PostLong(string path, string body) => Send(HttpMethod.Post, path, body, 20);
+    public Task PutText(string path, string body) => Send(HttpMethod.Put, path, body);
+
     async Task<T> Send<T>(HttpMethod method, string path, string? body, JsonTypeInfo<T> type)
     {
         var text = await Send(method, path, body);
         return JsonSerializer.Deserialize(text, type) ?? throw new ApiException("empty answer");
     }
 
-    async Task<string> Send(HttpMethod method, string path, string? body)
+    async Task<string> Send(HttpMethod method, string path, string? body, int minutes = 3)
     {
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(minutes));
         using var req = new HttpRequestMessage(method, path);
         if (body != null) req.Content = new StringContent(body, Encoding.UTF8, "application/json");
         HttpResponseMessage res;
         try
         {
-            res = await http.SendAsync(req);
+            res = await http.SendAsync(req, limit.Token);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException or UnauthorizedAccessException)
         {

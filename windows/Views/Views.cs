@@ -4,6 +4,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using WVpn.Core;
 using WVpn.ViewModels;
@@ -27,6 +28,13 @@ public partial class MainWindow : Window
             if (e.Key == Key.Escape) s.DismissCommand.Execute(null);
             else if (e.Key == Key.Enter && e.Source is not TextBox { AcceptsReturn: true } and not Button) s.AcceptCommand.Execute(null);
         };
+    }
+
+    async void CopyJson(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: JsonDialog d } || Clipboard is not { } c) return;
+        await c.SetTextAsync(d.Text);
+        (DataContext as Shell)?.Say(L.T("Copied", "Скопировано"));
     }
 }
 
@@ -57,6 +65,51 @@ public partial class SubscriptionsView : UserControl
 public partial class SettingsView : UserControl
 {
     public SettingsView() => InitializeComponent();
+
+    static readonly FilePickerFileType[] Kind = [new("JSON") { Patterns = ["*.json"] }];
+
+    // else Windows offers the folder the window was started in, System32 for one started at sign-in
+    static Task<IStorageFolder?> Documents(IStorageProvider files) => files.TryGetWellKnownFolderAsync(WellKnownFolder.Documents);
+
+    async void SaveBackup(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SettingsPage page || TopLevel.GetTopLevel(this)?.StorageProvider is not { } files) return;
+        await page.Shell.Try(async () =>
+        {
+            var text = await page.Backup();
+            using var f = await files.SaveFilePickerAsync(new() { SuggestedStartLocation = await Documents(files), SuggestedFileName = $"w-vpn-{DateTime.Now:yyyy-MM-dd}.json", DefaultExtension = "json", FileTypeChoices = Kind });
+            if (f == null) return;
+            try
+            {
+                await using var s = await f.OpenWriteAsync();
+                s.SetLength(0);
+                await using var w = new StreamWriter(s);
+                await w.WriteAsync(text);
+            }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException) { throw new ApiException(x.Message); }
+            page.Shell.Say(L.T("Saved: ", "Сохранено: ") + f.Name);
+        });
+    }
+
+    async void LoadBackup(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SettingsPage page || TopLevel.GetTopLevel(this)?.StorageProvider is not { } files) return;
+        await page.Shell.Try(async () =>
+        {
+            if (await files.OpenFilePickerAsync(new() { SuggestedStartLocation = await Documents(files), FileTypeFilter = Kind }) is not [var f, ..]) return;
+            try
+            {
+                using var r = new StreamReader(await f.OpenReadAsync());
+                page.Restore(await r.ReadToEndAsync());
+            }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException) { throw new ApiException(x.Message); }
+        });
+    }
+}
+
+public partial class RoutesView : UserControl
+{
+    public RoutesView() => InitializeComponent();
 }
 
 public partial class LogsView : UserControl

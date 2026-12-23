@@ -6,7 +6,7 @@ using WVpn.Core;
 
 namespace WVpn.ViewModels;
 
-public enum Page { Servers, Subscriptions, Logs, Settings }
+public enum Page { Servers, Subscriptions, Routes, Logs, Settings }
 
 /// <summary>What the tray icon and the power button show.</summary>
 public enum VpnState { Unknown, NoService, Off, Starting, On, Blocked }
@@ -19,6 +19,7 @@ public abstract partial class Dialog : ObservableObject
     public required string Title { get; init; }
     public required string AcceptText { get; init; }
     public bool Danger { get; init; }
+    public double Width { get; init; } = 480;
     public required Func<Task> Accept { get; init; }
     [ObservableProperty] string error = "";
     [ObservableProperty] bool busy;
@@ -26,6 +27,7 @@ public abstract partial class Dialog : ObservableObject
 
 public sealed class ConfirmDialog : Dialog { public required string Text { get; init; } }
 public sealed partial class NameDialog : Dialog { [ObservableProperty] string name = ""; }
+public sealed partial class JsonDialog : Dialog { [ObservableProperty] string text = ""; }
 public sealed partial class AddDialog : Dialog
 {
     [ObservableProperty] string text = "";
@@ -47,6 +49,7 @@ public sealed partial class Shell : ObservableObject
     public Prefs Prefs { get; }
     public ServersPage Servers { get; }
     public SubscriptionsPage Subscriptions { get; }
+    public RoutesPage Routes { get; }
     public LogsPage Logs { get; }
     public SettingsPage Settings { get; }
     public ObservableCollection<Toast> Toasts { get; } = [];
@@ -71,6 +74,7 @@ public sealed partial class Shell : ObservableObject
     public object PageModel => Page switch
     {
         Page.Subscriptions => Subscriptions,
+        Page.Routes => Routes,
         Page.Logs => Logs,
         Page.Settings => Settings,
         _ => Servers,
@@ -123,6 +127,7 @@ public sealed partial class Shell : ObservableObject
         Prefs = prefs;
         Servers = new(this);
         Subscriptions = new(this);
+        Routes = new(this);
         Logs = new(this);
         Settings = new(this);
         timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Tick());
@@ -276,8 +281,9 @@ public sealed partial class Shell : ObservableObject
         _ = value switch
         {
             Page.Subscriptions => Try(Subscriptions.Load),
+            Page.Routes => Try(Routes.Load),
             Page.Logs => Logs.Load(),
-            Page.Settings => Try(Settings.Load),
+            Page.Settings => Settings.Open(),
             _ => Try(Servers.Load),
         };
     }

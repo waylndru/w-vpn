@@ -34,6 +34,7 @@ public static class L
     public static string Search => T("Search servers", "Найти сервер");
     public static string Add => T("Add", "Добавить");
     public static string TestAll => T("Test all", "Проверить все");
+    public static string UpdateSub => T("Update the subscription", "Обновить подписку");
     public static string TestHint => T("Test the delay", "Проверить задержку");
     public static string More => T("More", "Ещё");
     public static string NoServers => T("No servers yet", "Серверов пока нет");
@@ -90,7 +91,36 @@ public static class L
     public static string RequestsHint => T("The panel chooses the format by User-Agent and counts devices by HWID.",
         "По User-Agent панель выбирает формат ответа, по HWID считает устройства.");
     public static string SendHwid => T("Send the HWID", "Отправлять HWID");
-    public static string WebHint => T("Routing, DNS, Xray versions and backups are still in the web interface on this PC.",
-        "Маршруты, DNS, версии Xray и резервные копии пока в веб-интерфейсе на этом компьютере.");
+    public static string WebHint => T("The same service also has a web interface on this PC.", "У той же службы есть и веб-интерфейс на этом компьютере.");
     public static string OpenWeb => T("Open the web interface", "Открыть веб-интерфейс");
+
+    public static string Routes => T("Routing", "Маршруты");
+    public static string RoutesFor => T("For servers added by a link. Servers that come as Xray JSON follow the rules of their provider.",
+        "Для серверов, добавленных ссылкой. Серверы в формате Xray JSON работают по правилам провайдера.");
+    public static string RulesTitle => T("Where traffic goes", "Куда идёт трафик");
+    public static string RulesAll => T("All through the VPN", "Всё через VPN");
+    public static string RulesRussia => T("Russia direct", "Россия напрямую");
+    public static string RulesBlocked => T("Only blocked sites", "Только заблокированное");
+    public static string RulesOwn => T("Own rules", "Свои правила");
+    public static string RulesHint => T("The Xray \"routing\" object. Tags: proxy is the server, direct is past the VPN, block. What no rule names goes to proxy.",
+        "Объект routing из Xray. Теги: proxy это сервер, direct мимо VPN, block запрет. Всё, чего нет в правилах, идёт в proxy.");
+    public static string DnsHint => T("The Xray \"dns\" object: how names are found for the rules.", "Объект dns из Xray: как определяются адреса для правил.");
+
+    public static string GeoTitle => T("Geo files", "Geo-файлы");
+    public static string GeoHint => T("Lists of sites and addresses by country for the rules.", "Списки сайтов и адресов по странам для правил.");
+    public static string GeoUpdate => T("Update now", "Обновить");
+    public static string GeoIpUrl => T("Address of geoip.dat", "Адрес geoip.dat");
+    public static string GeoSiteUrl => T("Address of geosite.dat", "Адрес geosite.dat");
+    public static string CoreTitle => T("Xray version", "Версия Xray");
+    public static string CoreHint => T("The new version is tried with the current config first. The VPN restarts.",
+        "Новая версия сначала проверяется на текущем конфиге. VPN перезапустится.");
+    public static string CoreSwitch => T("Switch", "Сменить");
+    public static string CoreCheck => T("Check for updates", "Проверить обновления");
+    public static string BackupTitle => T("Backup", "Резервная копия");
+    public static string BackupHint => T("Servers, subscriptions and settings in one file, also for w-vpn on a router. It holds addresses and keys: do not share it. The HWID stays out of it.",
+        "Серверы, подписки и настройки одним файлом, подходит и для w-vpn на роутере. Внутри адреса и ключи, никому его не отдавайте. HWID в него не входит.");
+    public static string BackupSave => T("Save to a file…", "Сохранить в файл…");
+    public static string BackupLoad => T("Restore…", "Восстановить…");
+    public static string ServerJson => T("Config (JSON)", "Конфиг (JSON)");
+    public static string CopyText => T("Copy", "Скопировать");
 }

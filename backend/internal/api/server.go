@@ -5,11 +5,14 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"sync"
+	"time"
 
+	"github.com/waylndru/w-vpn-mikrotik/internal/geostore"
 	"github.com/waylndru/w-vpn-mikrotik/internal/netsetup"
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
 	"github.com/waylndru/w-vpn-mikrotik/internal/sub"
@@ -36,6 +39,8 @@ type Server struct {
 	slots   xray.TestSlots // shared by manual and background tests
 	subMu   sync.Mutex
 	geoMu   sync.Mutex
+	geo     *geostore.Store
+	geoGet  geoFetching
 
 	stats *statsPoller
 	cpu   cpuSampler
@@ -48,9 +53,12 @@ type Server struct {
 
 func New(version string, st *store.Store, env xray.Env, cores *xray.Cores, mgr *xray.Manager, ns *netsetup.Setup,
 	logs *xray.LogBuffer, ui fs.FS) *Server {
+	geo := geostore.Open(env.AssetDir, logs.Add)
+	env.Assets = geo.DirFor
+	mgr.SetAssets(geo.DirFor)
 	return &Server{
 		Version: version, store: st, env: env, cores: cores, mgr: mgr, net: ns, logs: logs, ui: ui,
-		client: sub.NewClient(), testing: map[string]bool{}, slots: xray.NewTestSlots(3),
+		geo: geo, client: sub.NewClient(), testing: map[string]bool{}, slots: xray.NewTestSlots(3),
 		stats: newStatsPoller(),
 	}
 }
@@ -64,6 +72,7 @@ func (s *Server) Start(ctx context.Context) {
 	go s.autoTestLoop(ctx)
 	go s.subLoop(ctx)
 	go s.coreLoop(ctx)
+	go s.geoLoop(ctx)
 }
 
 // bringUp starts Xray right away: the geo files can take minutes to download,
@@ -169,6 +178,7 @@ func (s *Server) applyWith(run func(cfg []byte) error) error {
 		s.mgr.Stop()
 	} else {
 		err = run(cfg)
+		s.fetchMissingGeo(cfg)
 	}
 	if s.Guard != nil && !guard {
 		if gerr := s.Guard(false); err == nil {
@@ -191,6 +201,28 @@ func wantedConfig(st *store.State) ([]byte, error) {
 // with. The new config has to pass xray -test before anything is saved, so
 // the stored state and the running Xray never tell different stories.
 func (s *Server) change(fn func(*store.State) error) error {
+	cfg, err := s.tryChange(fn)
+	if !errors.Is(err, errRejected) {
+		return err
+	}
+	// it may need geo files of its own that are not here yet
+	missing := s.geo.Missing(cfg)
+	if len(missing) == 0 {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if _, gerr := s.fetchGeo(ctx, missing); gerr != nil {
+		return fmt.Errorf("%w; its geo files could not be downloaded: %v", err, gerr)
+	}
+	_, err = s.tryChange(fn)
+	return err
+}
+
+var errRejected = errors.New("not saved, Xray rejected the config")
+
+// tryChange also returns the config that was rejected.
+func (s *Server) tryChange(fn func(*store.State) error) ([]byte, error) {
 	s.applyMu.Lock()
 	var cfg []byte
 	checked := false
@@ -210,17 +242,17 @@ func (s *Server) change(fn func(*store.State) error) error {
 			return nil
 		}
 		if err := s.env.Check(cfg); err != nil {
-			return fmt.Errorf("not saved, Xray rejected the config: %w", err)
+			return fmt.Errorf("%w: %v", errRejected, err)
 		}
 		checked = true
 		return nil
 	})
 	s.applyMu.Unlock()
 	if err != nil {
-		return err
+		return cfg, err
 	}
 	if checked {
-		return s.applyWith(func(now []byte) error {
+		return nil, s.applyWith(func(now []byte) error {
 			if bytes.Equal(now, cfg) {
 				return s.mgr.Start(cfg)
 			}
@@ -228,7 +260,7 @@ func (s *Server) change(fn func(*store.State) error) error {
 		})
 	}
 	if err := s.apply(); err != nil {
-		return fmt.Errorf("saved, but %w", err)
+		return nil, fmt.Errorf("saved, but %w", err)
 	}
-	return nil
+	return nil, nil
 }

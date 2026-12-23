@@ -39,6 +39,7 @@
       <StreamGeometry x:Key="IconPower">M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0</StreamGeometry>
       <StreamGeometry x:Key="IconServers">M4 6h16M4 12h16M4 18h10</StreamGeometry>
       <StreamGeometry x:Key="IconSubs">M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z</StreamGeometry>
+      <StreamGeometry x:Key="IconRoutes">M4 12h5l4-6h7M9 12l4 6h7M17 3l3 3-3 3M17 15l3 3-3 3</StreamGeometry>
       <StreamGeometry x:Key="IconLogs">M5 4h14v16H5zM8 8h8M8 12h8M8 16h5</StreamGeometry>
       <StreamGeometry x:Key="IconSettings">M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0.01 0zM9 14.8a2.2 2.2 0 1 0 0.01 0z</StreamGeometry>
       <StreamGeometry x:Key="IconChevron">M6 9l6 6 6-6</StreamGeometry>
@@ -46,6 +47,7 @@
       <StreamGeometry x:Key="IconDown">M12 5v14M6 13l6 6 6-6</StreamGeometry>
       <StreamGeometry x:Key="IconUp">M12 19V5M6 11l6-6 6 6</StreamGeometry>
       <StreamGeometry x:Key="IconPlus">M12 5v14M5 12h14</StreamGeometry>
+      <StreamGeometry x:Key="IconRefresh">M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5</StreamGeometry>
       <StreamGeometry x:Key="IconPulse">M3 12h4l2.5-6 5 12 2.5-6h4</StreamGeometry>
       <StreamGeometry x:Key="IconShield">M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6zM12 9v4M12 16h.01</StreamGeometry>
     </ResourceDictionary>

@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WVpn.ViewModels" xmlns:c="using:WVpn.Controls" xmlns:l="using:WVpn.Core"
+             x:Class="WVpn.Views.RoutesView" x:DataType="vm:RoutesPage">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="4,0,0,14" MinHeight="34">
+      <TextBlock Classes="h1" Text="{x:Static l:L.Routes}" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Content="{x:Static l:L.Cancel}" Command="{Binding UndoCommand}" IsVisible="{Binding Dirty}" />
+      <Button Grid.Column="2" Classes="primary" Content="{x:Static l:L.Save}" Command="{Binding SaveCommand}" IsVisible="{Binding Dirty}" IsEnabled="{Binding !Saving}" />
+    </Grid>
+    <ScrollViewer>
+      <StackPanel Spacing="12">
+        <TextBlock Classes="muted" Margin="4,0" Text="{x:Static l:L.RoutesFor}" TextWrapping="Wrap" />
+        <c:Glass>
+          <StackPanel Margin="18,16" Spacing="12">
+            <TextBlock Classes="h2" Text="{x:Static l:L.RulesTitle}" />
+            <Border Background="{DynamicResource Well}" CornerRadius="10" Padding="3" HorizontalAlignment="Left">
+              <WrapPanel IsEnabled="{Binding !Saving}">
+                <RadioButton Classes="seg" GroupName="rules" IsChecked="{Binding IsAll}" Content="{x:Static l:L.RulesAll}" />
+                <RadioButton Classes="seg" GroupName="rules" IsChecked="{Binding IsRussia}" Content="{x:Static l:L.RulesRussia}" />
+                <RadioButton Classes="seg" GroupName="rules" IsChecked="{Binding IsBlocked}" Content="{x:Static l:L.RulesBlocked}" />
+                <RadioButton Classes="seg" GroupName="rules" IsChecked="{Binding IsOwn}" Content="{x:Static l:L.RulesOwn}" />
+              </WrapPanel>
+            </Border>
+            <TextBlock Classes="small muted" Text="{Binding Hint}" TextWrapping="Wrap" />
+            <TextBox Classes="code" Height="300" Text="{Binding Rules}" IsVisible="{Binding IsOwn}" AutomationProperties.Name="{x:Static l:L.RulesOwn}" />
+          </StackPanel>
+        </c:Glass>
+        <c:Glass>
+          <StackPanel Margin="18,16" Spacing="12">
+            <StackPanel Spacing="2"><TextBlock Classes="h2" Text="DNS" /><TextBlock Classes="small muted" Text="{x:Static l:L.DnsHint}" TextWrapping="Wrap" /></StackPanel>
+            <TextBox Classes="code" Height="170" Text="{Binding Dns}" AutomationProperties.Name="DNS" />
+          </StackPanel>
+        </c:Glass>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

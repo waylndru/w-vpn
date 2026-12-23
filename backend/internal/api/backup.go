@@ -20,6 +20,7 @@ type backup struct {
 
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Get()
+	st.Settings.HWID = "" // names this device; a restored one is another
 	w.Header().Set("Content-Disposition",
 		fmt.Sprintf(`attachment; filename="w-vpn-backup-%s.json"`, time.Now().Format("20060102-1504")))
 	writeJSON(w, backup{App: "w-vpn-mikrotik", Version: store.Version, Settings: st.Settings, Subscriptions: st.Subscriptions,
@@ -38,21 +39,17 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	store.MigrateSubs(b.Version, b.Subscriptions)
 	err := s.store.Update(func(st *store.State) error {
 		old := st.Settings
-		hwid := old.HWID
 		st.Settings = b.Settings
 		if xray.Desktop != nil {
 			// a router's backup brings its servers, not its identity: to the
 			// panel the PC is another device
-			st.Settings.HWID, st.Settings.DeviceOS = old.HWID, old.DeviceOS
-			st.Settings.OSVersion, st.Settings.DeviceModel = old.OSVersion, old.DeviceModel
+			st.Settings.DeviceOS, st.Settings.OSVersion, st.Settings.DeviceModel = old.DeviceOS, old.OSVersion, old.DeviceModel
 			st.Settings.Mode, st.Settings.ProxyPort = old.Mode, old.ProxyPort
 			st.Settings.KillSwitch = old.KillSwitch
 		} else {
 			st.Settings.Mode, st.Settings.KillSwitch = "", false
 		}
-		if st.Settings.HWID == "" {
-			st.Settings.HWID = hwid
-		}
+		st.Settings.HWID = old.HWID // backups of older versions have one
 		st.Settings.UserAgent = OwnUserAgent(st.Settings.UserAgent, s.Version)
 		st.Subscriptions, st.Servers, st.SelectedID = b.Subscriptions, b.Servers, b.SelectedID
 		st.Compact()

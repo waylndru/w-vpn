@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/waylndru/w-vpn-mikrotik/internal/fsx"
+	"github.com/waylndru/w-vpn-mikrotik/internal/geostore"
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
 )
 
@@ -79,6 +82,20 @@ func (s *Server) handleGeoUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		changed = changed || c
 	}
+	// the files subscriptions brought; a restart only for those in use
+	st = s.store.Get()
+	now, _ := wantedConfig(&st)
+	inUse := geostore.AssetsOf(now)
+	for _, a := range s.geoAssets(&st) {
+		if !slices.Contains(s.geo.Urls(), a.URL) {
+			continue // never needed so far
+		}
+		c, err := s.geo.Fetch(r.Context(), a.Asset)
+		if err != nil {
+			errs = append(errs, a.File+": "+err.Error())
+		}
+		changed = changed || c && slices.Contains(inUse, a.Asset)
+	}
 	// Xray reads the files at start only; the same files need no restart
 	if changed {
 		if err := s.reload(); err != nil {
@@ -138,4 +155,100 @@ func download(ctx context.Context, url, dest string) (bool, error) {
 		return false, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	return fsx.Save(dest, 0o644, io.LimitReader(resp.Body, 512<<20), minGeoSize)
+}
+
+// geoFetching is the background download of files a config lacks.
+type geoFetching struct {
+	busy atomic.Bool
+	last atomic.Int64 // unix time of the last attempt
+}
+
+const geoRetry = 10 * time.Minute
+
+func (s *Server) geoLoop(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if !s.geo.Empty() {
+			use := [][]geostore.Asset{geostore.AssetsOf(s.mgr.Config())}
+			for _, srv := range s.store.Get().Servers {
+				use = append(use, geostore.AssetsOf(srv.Config))
+			}
+			s.geo.Tidy(use)
+		}
+		if time.Since(time.Unix(s.geoGet.last.Load(), 0)) > geoRetry {
+			st := s.store.Get()
+			if want, err := wantedConfig(&st); err == nil && want != nil {
+				s.fetchMissingGeo(want)
+			}
+		}
+	}
+}
+
+// fetchMissingGeo downloads, in the background, the files of a config that the
+// common ones stand in for, and restarts Xray with them.
+func (s *Server) fetchMissingGeo(cfg []byte) {
+	missing := s.geo.Missing(cfg)
+	if len(missing) == 0 || !s.geoGet.busy.CompareAndSwap(false, true) {
+		return
+	}
+	s.geoGet.last.Store(time.Now().Unix())
+	go func() {
+		defer s.geoGet.busy.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		changed, _ := s.fetchGeo(ctx, missing) // logs its errors
+		st := s.store.Get()
+		if now, err := wantedConfig(&st); !changed || err != nil || !slices.Equal(geostore.AssetsOf(now), geostore.AssetsOf(cfg)) {
+			return
+		}
+		if err := s.reload(); err != nil {
+			s.logs.Add("[w-vpn] " + err.Error())
+		}
+	}()
+}
+
+func (s *Server) fetchGeo(ctx context.Context, assets []geostore.Asset) (changed bool, err error) {
+	for _, a := range assets {
+		s.logs.Add("[w-vpn] downloading " + a.File + " of the config from " + a.Host())
+		c, ferr := s.geo.Fetch(ctx, a)
+		if ferr != nil {
+			err = fmt.Errorf("%s: %w", a.File, ferr)
+			s.logs.Add("[w-vpn] " + err.Error())
+		}
+		changed = changed || c
+	}
+	return changed, err
+}
+
+// geoAsset is a file that servers ask for, and whose servers they are.
+type geoAsset struct {
+	geostore.Asset
+	From []string
+}
+
+func (s *Server) geoAssets(st *store.State) []*geoAsset {
+	var out []*geoAsset
+	for _, srv := range st.Servers {
+		from := srv.Name
+		if sb, _ := st.Subscription(srv.SubID); sb != nil {
+			from = subLabel(sb)
+		}
+		for _, a := range geostore.AssetsOf(srv.Config) {
+			i := slices.IndexFunc(out, func(g *geoAsset) bool { return g.Asset == a })
+			if i < 0 {
+				i = len(out)
+				out = append(out, &geoAsset{Asset: a})
+			}
+			if !slices.Contains(out[i].From, from) {
+				out[i].From = append(out[i].From, from)
+			}
+		}
+	}
+	return out
 }

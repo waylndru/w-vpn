@@ -21,6 +21,18 @@ Copy or keep in step the servers and subscriptions of the app and of the routers
   renamed by the user.
 - The HWID must not be copied: every device has its own.
 
+## Routing sent by a subscription (for the routers too)
+
+Panels send routing profiles as links made for one app: `happ://routing/onadd/{base64}`, `incy://routing/...`, in the
+`routing` header or in the body of the subscription. We ignore them: a profile for another app is not meant for us.
+
+- Later we get a scheme of our own, for example `w-vpn://routing/...`. Until then routing comes only with an Xray JSON
+  config, or there is none.
+- The format of Happ, for comparison: https://www.happ.su/main/ru/dev-docs/routing. The base64 is JSON with the lists
+  `DirectSites`, `DirectIp`, `ProxySites`, `ProxyIp`, `BlockSites`, `BlockIp`, DNS, `Geoipurl`, `Geositeurl` and
+  `LastUpdated` (a newer date means: download the geo files again).
+- For a JSON subscription Happ takes only the geo files from the profile, not its rules.
+
 ## Not tested yet
 
 Put off for now; to check before a public release.

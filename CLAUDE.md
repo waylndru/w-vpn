@@ -10,7 +10,7 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
   `geo`, `core`, `backup`, `status`, `stats`…). `server.go` has the routes and `apply` / `reload` / `change`.
 - `backend/internal/xray`: config builder, supervisor (`process.go`), log buffer, delay tests, Xray versions.
 - `backend/internal/store`: the state, one JSON file. `sub`, `links`: subscriptions and share links.
-  `netsetup`: ip rules and the kill switch. `fsx`: file writes that survive a power cut.
+  `netsetup`: ip rules and the kill switch. `geostore`: geo files of the configs. `fsx`: file writes that survive a power cut.
 - Windows app (in progress): `w-vpn-service.exe` is this backend: `main_windows.go` (commands, wiring),
   `internal/desktop` (service, system proxy, kill switch, pipe, uplink), `internal/xray/desktop.go` (its inbounds).
   `xray.Desktop` is nil on a router. The app and the routers are independent. Ideas: `docs/windows-app-ideas.md`.
@@ -26,6 +26,9 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
 - A restart of Xray cuts the whole LAN. `apply` skips it if the config is the same; `reload` is for new geo files
   or another binary only.
 - Xray gets its config on stdin; no config files on disk. Files are written with `fsx`.
+- Geo files a config brings (`geodata` in Xray JSON) live in `geostore`: one copy by content, hard links for each
+  Xray. `Env.AssetDir` holds only the common pair. The Xray process updates its own links by the config's schedule.
+- A backup never holds or overwrites the HWID. `routing` headers of other apps (`happ://`, `incy://`) are ignored.
 - Every test instance of Xray takes a slot from `Server.slots`.
 - Never log a subscription address or a key: use `subLabel`, `sub.Mask`. `[w-vpn]` lines are masked once more.
 - Remnawave templates run as written: only inbounds, log, stats, metrics and api are replaced.

@@ -98,3 +98,16 @@ func TestBuildNull(t *testing.T) {
 		}
 	}
 }
+
+func TestExplain(t *testing.T) {
+	const pre = "Failed to start: main: failed to load config files: [stdin:] > infra/conf: invalid field rule > "
+	for in, want := range map[string]string{
+		pre + "common/geodata: illegal ip rule: geoip:zz > common/geodata: failed to check code ZZ from geoip.dat > EOF":                               "geo file geoip.dat has no such list",
+		pre + "common/geodata: illegal domain rule: ext:no.dat:zz > common/geodata: failed to open no.dat > stat /g/no.dat: no such file or directory": "there is no geo file no.dat",
+		"something else": "something else",
+	} {
+		if got := explain(in); !strings.Contains(got, want) {
+			t.Errorf("%q", got)
+		}
+	}
+}

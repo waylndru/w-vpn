@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -142,7 +143,7 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request) {
 				if ob == nil {
 					return errors.New("the outbound must be a JSON object")
 				}
-				srv.Outbound = req.JSON
+				srv.Outbound = compactJSON(req.JSON)
 				srv.Link = ""
 			}
 			srv.Delay = 0
@@ -244,4 +245,13 @@ func nameOf(st *store.State, id string) string {
 		return srv.Name
 	}
 	return id
+}
+
+// compactJSON drops the spaces of an edited config: the state is on flash.
+func compactJSON(raw json.RawMessage) json.RawMessage {
+	var b bytes.Buffer
+	if json.Compact(&b, raw) != nil {
+		return raw
+	}
+	return b.Bytes()
 }

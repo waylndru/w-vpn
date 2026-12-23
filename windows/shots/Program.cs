@@ -46,8 +46,11 @@ public static class Program
             Shot("blocked", new Fake { Up = false, Error = "xray: exit status 23" });
             Shot("empty", new Fake { On = false, Empty = true });
             Shot("subs", new Fake(), Page.Subscriptions);
+            Shot("routes", new Fake(), Page.Routes);
+            Shot("routes-own", new Fake(), Page.Routes, s => s.Routes.Choice = 3);
+            Shot("json", new Fake(), then: s => Run(((ServerRow)s.Servers.Rows[1]).ConfigCommand.ExecuteAsync(null)), w: 760, h: 520);
             Shot("logs", new Fake(), Page.Logs, s => Run(s.Logs.Load()));
-            Shot("settings", new Fake(), Page.Settings, h: 1250);
+            Shot("settings", new Fake(), Page.Settings, h: 1950);
             Shot("add", new Fake(), then: s => s.Servers.AddCommand.Execute(null));
             Shot("delete", new Fake(), then: s => { ((ServerRow)s.Servers.Rows[2]).DeleteCommand.Execute(null); s.Say("Ссылка скопирована"); s.Say("Germany: timeout", true); });
         }
@@ -83,12 +86,17 @@ sealed class Fake : HttpMessageHandler
         var body = q.RequestUri!.AbsolutePath["/api/".Length..] switch
         {
             "status" => Status(),
-            "system" => """{"version":"0.6.0","xrayVersion":"26.11.9"}""",
+            "system" => $$"""
+                {"version":"0.6.0","xrayVersion":"26.11.9","geo":{"geoip.dat":{"size":18146200,"modified":{{Now / 1000 - 90000}} },"geosite.dat":{"size":95398983,"modified":{{Now / 1000 - 90000}} } },
+                "geoBrought":[{"file":"geosite.dat","host":"example.com","from":["Мой провайдер"],"size":4100000,"modified":{{Now / 1000 - 5000}} },{"file":"extra.dat","host":"vpn.example.org","from":["vpn.example.org"],"size":0,"modified":0}]}
+                """,
+            "core" => $$"""{"current":"v26.11.9","newest":"v26.12.22","updateAvailable":true,"versions":[{"version":"v26.12.22","published":{{Now / 1000}} },{"version":"v26.11.9","current":true,"local":true,"published":{{Now / 1000 - 3000000}} }]}""",
+            "servers/s0/config" => """{"kind":"json","name":"x","json":{"remarks":"🇳🇱 Нидерланды","dns":{"servers":["https://1.1.1.1/dns-query"]},"inbounds":[],"outbounds":[{"tag":"proxy","protocol":"vless","settings":{"address":"192.0.2.1","port":443}}],"routing":{"rules":[{"ip":["geoip:private"],"outboundTag":"direct"}]}}}""",
             "servers" => Servers().ToJsonString(),
             "subscriptions" => Subs(),
             "traffic/history" => History(),
             "logs" => Logs(),
-            "settings" => """{"mode":"tun","killSwitch":true,"proxyPort":17881,"autoTest":true,"autoTestMinutes":10,"testUrl":"https://www.gstatic.com/generate_204","userAgent":"w-vpn/1.0","sendHwid":true,"hwid":"6f1c2f0e-0000-4000-8000-000000000000"}""",
+            "settings" => """{"mode":"tun","killSwitch":true,"proxyPort":17881,"autoTest":true,"autoTestMinutes":10,"testUrl":"https://www.gstatic.com/generate_204","userAgent":"w-vpn/1.0","sendHwid":true,"hwid":"6f1c2f0e-0000-4000-8000-000000000000","geoipUrl":"https://example.com/geoip.dat","geositeUrl":"https://example.com/geosite.dat","linkDns":{"servers":["https://1.1.1.1/dns-query"],"queryStrategy":"UseIPv4"},"linkRouting":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","ip":["geoip:private"],"outboundTag":"direct"},{"type":"field","domain":["geosite:private"],"outboundTag":"direct"}]}}""",
             _ => "{}",
         };
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });

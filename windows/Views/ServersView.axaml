@@ -50,14 +50,18 @@
         <ListBox Classes="plain" ItemsSource="{Binding Rows}" Margin="0,6" ScrollViewer.HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
           <ListBox.DataTemplates>
             <DataTemplate DataType="vm:GroupRow">
-              <Grid ColumnDefinitions="*,Auto" Margin="12,8,16,4">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" Margin="12,8,16,4">
                 <Button Classes="quiet" Padding="6,0" MinHeight="30" HorizontalAlignment="Left" Command="{Binding FoldCommand}">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Viewbox Width="14" Height="14" Classes.closed="{Binding Closed}"><Path Classes="icon" Data="{StaticResource IconChevron}" /></Viewbox>
                     <TextBlock FontWeight="SemiBold" Text="{Binding Name}" /><TextBlock Classes="muted" Text="{Binding Count}" />
                   </StackPanel>
                 </Button>
-                <Button Grid.Column="1" Classes="quiet square" MinHeight="30" AutomationProperties.Name="{x:Static l:L.TestAll}" Command="{Binding TestCommand}" IsEnabled="{Binding !Testing}" ToolTip.Tip="{x:Static l:L.TestHint}" AutomationProperties.HelpText="{x:Static l:L.TestHint}">
+                <Button Grid.Column="1" Classes="quiet square" MinHeight="30" AutomationProperties.Name="{x:Static l:L.UpdateSub}" ToolTip.Tip="{x:Static l:L.UpdateSub}"
+                        Command="{Binding UpdateCommand}" IsVisible="{Binding IsSubscription}" IsEnabled="{Binding !Updating}">
+                  <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource IconRefresh}" /></Viewbox>
+                </Button>
+                <Button Grid.Column="2" Classes="quiet square" MinHeight="30" AutomationProperties.Name="{x:Static l:L.TestAll}" Command="{Binding TestCommand}" IsEnabled="{Binding !Testing}" ToolTip.Tip="{x:Static l:L.TestHint}" AutomationProperties.HelpText="{x:Static l:L.TestHint}">
                   <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource IconPulse}" /></Viewbox>
                 </Button>
               </Grid>
@@ -84,6 +88,7 @@
                       <MenuFlyout Placement="BottomEdgeAlignedRight">
                         <MenuItem Header="{x:Static l:L.Rename}" Command="{Binding RenameCommand}" />
                         <MenuItem Header="{x:Static l:L.CopyLink}" Click="CopyLink" IsVisible="{Binding HasLink}" />
+                        <MenuItem Header="{x:Static l:L.ServerJson}" Command="{Binding ConfigCommand}" />
                         <MenuItem Header="{x:Static l:L.Delete}" Command="{Binding DeleteCommand}" />
                       </MenuFlyout>
                     </Button.Flyout>

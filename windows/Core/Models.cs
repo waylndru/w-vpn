@@ -24,7 +24,16 @@ public record Sample(long T, long Down, long Up);
 public record LogList(List<LogLine>? Lines);
 public record LogLine(long N, long T, string Text);
 
-public record SystemInfo(string Version, string XrayVersion);
+public record SystemInfo(string Version, string XrayVersion, Dictionary<string, GeoFile>? Geo, List<GeoBrought>? GeoBrought);
+public record GeoFile(long Size, long Modified);
+/// <summary>A geo file that servers bring themselves; no size: not downloaded yet.</summary>
+public record GeoBrought(string File, string Host, List<string>? From, long Size, long Modified);
+
+public record CoreInfo(string? Current, string? Newest, bool UpdateAvailable, List<CoreVersion>? Versions, long CheckedAt, string? CheckError);
+public record CoreVersion(string Version, bool Prerelease, long Published, bool Current, bool Local);
+public record VersionBody(string Version);
+
+public record ServerConfig(string Kind, string? Name, System.Text.Json.JsonElement Json);
 public record AddResult(int Added, string? Error);
 public record ErrorAnswer(string? Error);
 
@@ -48,6 +57,9 @@ public record SubscriptionBody(string Name, string Url, string UserAgent, bool A
 [JsonSerializable(typeof(ImportBody))]
 [JsonSerializable(typeof(RenameBody))]
 [JsonSerializable(typeof(SubscriptionBody))]
+[JsonSerializable(typeof(CoreInfo))]
+[JsonSerializable(typeof(VersionBody))]
+[JsonSerializable(typeof(ServerConfig))]
 [JsonSerializable(typeof(Prefs))]
 [JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
 public partial class Json : JsonSerializerContext;

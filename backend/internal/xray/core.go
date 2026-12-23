@@ -264,7 +264,7 @@ func (c *Cores) download(ctx context.Context, v, dest string) error {
 	dgst, err := httpGet(ctx, base+".dgst", 64<<10)
 	if err != nil {
 		if strings.Contains(err.Error(), "HTTP 404") {
-			return fmt.Errorf("no Xray %s release for this router (%s)", v, asset)
+			return fmt.Errorf("no Xray %s release for this device (%s)", v, asset)
 		}
 		return fmt.Errorf("digest: %w", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +22,8 @@ import (
 type Env struct {
 	bin      *atomic.Pointer[string]
 	AssetDir string // geoip.dat / geosite.dat
+	// Assets, if set, is the directory with the geo files of one config.
+	Assets func(cfg []byte) string
 }
 
 func NewEnv(bin, assetDir string) Env {
@@ -73,6 +76,9 @@ func (e Env) Version() string {
 // router's USB flash, and a config file per delay test wears it for nothing.
 func (e Env) cmdConfig(ctx context.Context, cfg []byte, args ...string) *exec.Cmd {
 	c := e.cmd(ctx, append(args, "-format", "json", "-c", "stdin:")...)
+	if e.Assets != nil {
+		c.Env = append(c.Env, "XRAY_LOCATION_ASSET="+e.Assets(cfg)) // the last one counts
+	}
 	c.Stdin = bytes.NewReader(cfg)
 	return c
 }
@@ -83,9 +89,28 @@ func (e Env) Check(cfg []byte) error {
 	defer cancel()
 	out, err := e.cmdConfig(ctx, cfg, "run", "-test").CombinedOutput()
 	if err != nil {
-		return errors.New(lastLines(string(out), 6))
+		return errors.New(explain(lastLines(string(out), 6)))
 	}
 	return nil
+}
+
+var (
+	noList = regexp.MustCompile(`illegal (?:domain|ip) rule: (\S+) > .*failed to check code \S+ from (\S+)`)
+	noFile = regexp.MustCompile(`illegal (?:domain|ip) rule: (\S+) > .*failed to open (\S+)`)
+)
+
+// explain says in plain words what is wrong with a rule's geo file: the most
+// likely trouble with a provider's config, and the hardest one to read.
+func explain(msg string) string {
+	const hint = ". Whoever made the config has to name a file that has it in its \"geodata\" section; " +
+		"for rules of your own choose other geo files in Settings"
+	if m := noList.FindStringSubmatch(msg); m != nil {
+		return "a rule needs the list " + m[1] + ", and the geo file " + m[2] + " has no such list" + hint
+	}
+	if m := noFile.FindStringSubmatch(msg); m != nil {
+		return "a rule needs the list " + m[1] + ", and there is no geo file " + m[2] + hint
+	}
+	return msg
 }
 
 // Manager runs the main Xray instance and restarts it if it dies.
@@ -110,6 +135,19 @@ type Manager struct {
 func NewManager(env Env, logs *LogBuffer) *Manager {
 	return &Manager{env: env, Logs: logs}
 }
+
+// Config is what Xray was last started with, nil if it is not wanted.
+func (m *Manager) Config() []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.want {
+		return nil
+	}
+	return m.cfg
+}
+
+// SetAssets is for the time before the first start; see Env.Assets.
+func (m *Manager) SetAssets(dir func(cfg []byte) string) { m.env.Assets = dir }
 
 type Status struct {
 	Running   bool   `json:"running"`
@@ -326,7 +364,8 @@ func lastLines(s string, n int) string {
 	var keep []string
 	for _, l := range lines {
 		l = strings.TrimSpace(l)
-		if l == "" || strings.HasPrefix(l, "Xray ") || strings.HasPrefix(l, "A unified platform") {
+		if l == "" || strings.HasPrefix(l, "Xray ") || strings.HasPrefix(l, "A unified platform") ||
+			strings.Contains(l, " [Info] ") {
 			continue
 		}
 		keep = append(keep, l)

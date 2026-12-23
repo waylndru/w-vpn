@@ -199,7 +199,7 @@ func (s *Server) switchCore(cur, v string) error {
 	}
 	if got := xray.BinaryVersion(bin); got == "" {
 		drop()
-		return fail("the binary does not run on this router")
+		return fail("the binary does not run on this device")
 	}
 	st := s.store.Get()
 	if srv, _ := st.Server(st.SelectedID); srv != nil {

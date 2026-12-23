@@ -16,9 +16,12 @@ public sealed partial class GroupRow(ServersPage page, string id) : Row
     [ObservableProperty] int count;
     [ObservableProperty] bool closed;
     [ObservableProperty] bool testing;
+    [ObservableProperty] bool updating;
+    public bool IsSubscription => id != "";
     partial void OnClosedChanged(bool value) => page.Arrange();
     [RelayCommand] void Fold() => Closed = !Closed;
     [RelayCommand] Task Test() => page.Test(page.Of(id));
+    [RelayCommand] Task Update() => page.Update(this);
 }
 
 public sealed partial class ServerRow(ServersPage page, string id) : Row
@@ -52,6 +55,7 @@ public sealed partial class ServerRow(ServersPage page, string id) : Row
     [RelayCommand] Task Test() => page.Test([this]);
     [RelayCommand] void Rename() => page.Rename(this);
     [RelayCommand] void Delete() => page.Delete(this);
+    [RelayCommand] Task Config() => page.EditConfig(this);
 }
 
 public sealed partial class ServersPage(Shell shell) : ObservableObject
@@ -149,6 +153,19 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
             await Quietly();
     }
 
+    public async Task Update(GroupRow g)
+    {
+        if (g.Updating) return;
+        g.Updating = true;
+        await shell.Try(async () =>
+        {
+            var r = await shell.Api.Post($"subscriptions/{g.Id}/refresh", "{}", Json.Default.AddResult);
+            shell.Say($"{g.Name}: {Format.Servers(r.Added)}");
+        });
+        g.Updating = false;
+        await Quietly();
+    }
+
     [RelayCommand] Task TestAll() => Test(all);
 
     [RelayCommand]
@@ -190,6 +207,25 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
         };
         shell.Dialog = d;
     }
+
+    public Task EditConfig(ServerRow s) => shell.Try(async () =>
+    {
+        var before = JsonText.Pretty((await shell.Api.Get($"servers/{s.Id}/config", Json.Default.ServerConfig)).Json.GetRawText());
+        JsonDialog d = null!;
+        d = new JsonDialog
+        {
+            Title = s.Name, AcceptText = L.Save, Text = before, Width = 700,
+            Accept = async () =>
+            {
+                if (d.Text == before) return;
+                JsonText.Check(d.Text);
+                await shell.Api.PutText($"servers/{s.Id}", $$"""{"json":{{d.Text}}}""");
+                await Quietly();
+                await shell.Poll();
+            },
+        };
+        shell.Dialog = d;
+    });
 
     public void Delete(ServerRow s) => shell.Dialog = new ConfirmDialog
     {

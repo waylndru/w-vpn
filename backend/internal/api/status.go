@@ -111,6 +111,12 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 			geo[f] = map[string]any{"size": fi.Size(), "modified": fi.ModTime().Unix()}
 		}
 	}
+	st := s.store.Get()
+	brought := []map[string]any{}
+	for _, a := range s.geoAssets(&st) {
+		size, modified := s.geo.Info(a.Asset)
+		brought = append(brought, map[string]any{"file": a.File, "host": a.Host(), "from": a.From, "size": size, "modified": modified})
+	}
 	writeJSON(w, map[string]any{
 		"version":     s.Version,
 		"desktop":     xray.Desktop != nil,
@@ -120,5 +126,6 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 		"gateway":     s.net.Gateway(),
 		"tun":         s.net.TunName,
 		"geo":         geo,
+		"geoBrought":  brought, // by the configs themselves
 	})
 }
