@@ -1,10 +1,14 @@
 using System.Collections.Specialized;
+using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using WVpn.Core;
 using WVpn.ViewModels;
@@ -19,9 +23,15 @@ public static class Is
 
 public partial class MainWindow : Window
 {
+    readonly ContentControl body;
+    readonly Image before;
+
     public MainWindow()
     {
         InitializeComponent();
+        body = this.FindControl<ContentControl>("Body")!;
+        before = this.FindControl<Image>("Before")!;
+        body.Content = new MainView();
         KeyDown += (_, e) =>
         {
             if (DataContext is not Shell { Dialog: not null } s) return;
@@ -30,9 +40,67 @@ public partial class MainWindow : Window
         };
     }
 
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        Ground();
+        ActualThemeVariantChanged += (_, _) => Ground();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")]
+    static extern nint SetClassLongPtr(nint window, int index, nint value);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    static extern nint CreateSolidBrush(int color);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    static extern bool DeleteObject(nint brush);
+
+    /// <summary>What Windows fills a growing window with before it is drawn: the backdrop's colour, not nothing.</summary>
+    void Ground()
+    {
+        if (!OperatingSystem.IsWindows() || TryGetPlatformHandle()?.Handle is not { } window) return;
+        const int background = -10;
+        var old = SetClassLongPtr(window, background, CreateSolidBrush(ActualThemeVariant == ThemeVariant.Light ? 0xfef9f6 : 0x1a0d06));
+        if (old > 32) DeleteObject(old); // smaller ones are Windows' own colours
+    }
+
+    int blends;
+
+    /// <summary>Changes the look, the window as it was fading away over the new one. The texts are fixed when a view is made.</summary>
+    public async void Blend(Action change, bool texts)
+    {
+        var n = ++blends;
+        RenderTargetBitmap? was = null;
+        if (IsVisible && body.Bounds is { Width: >= 1, Height: >= 1 } b)
+        {
+            var px = new PixelSize((int)Math.Ceiling(b.Width * RenderScaling), (int)Math.Ceiling(b.Height * RenderScaling));
+            was = new RenderTargetBitmap(px, new Vector(96 * RenderScaling, 96 * RenderScaling));
+            was.Render(body);
+            (before.Source, before.Opacity, before.IsVisible) = (was, 1, true);
+        }
+        change();
+        if (texts) body.Content = new MainView();
+        if (was == null) return;
+        await new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(350), FillMode = FillMode.Forward,
+            Children =
+            {
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 1.0) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 0.0) } },
+            },
+        }.RunAsync(before);
+        if (n == blends) (before.IsVisible, before.Source) = (false, null);
+        was.Dispose();
+    }
+}
+
+public partial class MainView : UserControl
+{
+    public MainView() => InitializeComponent();
+
     async void CopyJson(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: JsonDialog d } || Clipboard is not { } c) return;
+        if (sender is not Button { DataContext: JsonDialog d } || TopLevel.GetTopLevel(this)?.Clipboard is not { } c) return;
         await c.SetTextAsync(d.Text);
         (DataContext as Shell)?.Say(L.T("Copied", "Скопировано"));
     }
@@ -40,7 +108,23 @@ public partial class MainWindow : Window
 
 public partial class ServersView : UserControl
 {
-    public ServersView() => InitializeComponent();
+    public ServersView()
+    {
+        InitializeComponent();
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is not ServersPage page) return;
+            page.Ease = Controls.Motion.Ease.Ease;
+            var high = 54.0;
+            page.RowHeight = () => high = List.GetRealizedContainers().FirstOrDefault(c => c.DataContext is ServerRow { Room: double.PositiveInfinity } && c.Bounds.Height > 20)?.Bounds.Height ?? high;
+            page.Clock = step =>
+            {
+                if (!Controls.Motion.Allowed || TopLevel.GetTopLevel(this) == null) { step(double.MaxValue); return; }
+                // the page left in the middle: to the end at once, or the group would stay half open
+                Controls.Motion.Run(this, t => step(TopLevel.GetTopLevel(this) == null ? double.MaxValue : t));
+            };
+        };
+    }
 
     void Pick(object? sender, RoutedEventArgs e)
     {
@@ -62,6 +146,11 @@ public partial class SubscriptionsView : UserControl
     public SubscriptionsView() => InitializeComponent();
 }
 
+public partial class SystemView : UserControl
+{
+    public SystemView() => InitializeComponent();
+}
+
 public partial class SettingsView : UserControl
 {
     public SettingsView() => InitializeComponent();
@@ -77,7 +166,7 @@ public partial class SettingsView : UserControl
         await page.Shell.Try(async () =>
         {
             var text = await page.Backup();
-            using var f = await files.SaveFilePickerAsync(new() { SuggestedStartLocation = await Documents(files), SuggestedFileName = $"w-vpn-{DateTime.Now:yyyy-MM-dd}.json", DefaultExtension = "json", FileTypeChoices = Kind });
+            using var f = await files.SaveFilePickerAsync(new() { SuggestedStartLocation = await Documents(files), SuggestedFileName = $"w-vpn-{page.FileTag}{DateTime.Now:yyyy-MM-dd}.json", DefaultExtension = "json", FileTypeChoices = Kind });
             if (f == null) return;
             try
             {

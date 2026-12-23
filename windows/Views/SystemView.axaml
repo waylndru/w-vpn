@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WVpn.ViewModels" xmlns:c="using:WVpn.Controls" xmlns:l="using:WVpn.Core"
+             x:Class="WVpn.Views.SystemView" x:DataType="vm:SystemPage">
+  <DockPanel DataContext="{Binding Settings}" x:DataType="vm:SettingsPage">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="4,0,0,14" MinHeight="34">
+      <TextBlock Classes="h1" Text="{x:Static l:L.SystemTitle}" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Content="{x:Static l:L.Cancel}" Command="{Binding UndoCommand}" IsVisible="{Binding Dirty}" />
+      <Button Grid.Column="2" Classes="primary" Content="{x:Static l:L.Save}" Command="{Binding SaveCommand}" IsVisible="{Binding Dirty}" IsEnabled="{Binding !Saving}" />
+    </Grid>
+    <ScrollViewer>
+      <StackPanel Spacing="12">
+        <c:Glass IsEnabled="{Binding Shell.HasService}">
+          <StackPanel Margin="18,16" Spacing="12">
+            <TextBlock Classes="h2" Text="{x:Static l:L.Connection}" />
+            <StackPanel Spacing="6">
+              <TextBlock Text="{x:Static l:L.ModeLabel}" />
+              <Border Background="{DynamicResource Well}" CornerRadius="10" Padding="3" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <RadioButton Classes="seg" GroupName="mode" IsChecked="{Binding IsTun}" Content="{x:Static l:L.ModeTun}" />
+                  <RadioButton Classes="seg" GroupName="mode" IsChecked="{Binding IsProxy}" Content="{x:Static l:L.ModeProxy}" />
+                  <RadioButton Classes="seg" GroupName="mode" IsChecked="{Binding IsBoth}" Content="{x:Static l:L.ModeBoth}" />
+                </StackPanel>
+              </Border>
+              <TextBlock Classes="small muted" Text="{Binding ModeHint}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <StackPanel Spacing="2">
+                <TextBlock Text="{x:Static l:L.Kill}" />
+                <TextBlock Classes="small muted" Text="{Binding KillHint}" TextWrapping="Wrap" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding KillSwitch}" AutomationProperties.Name="{x:Static l:L.Kill}" VerticalAlignment="Center" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasProxy}">
+              <TextBlock Text="{x:Static l:L.ProxyPort}" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Column="1" Width="130" Value="{Binding ProxyPort}" Minimum="1" Maximum="65535" FormatString="0" ShowButtonSpinner="False" />
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasTun}">
+              <TextBlock Text="{x:Static l:L.Mtu}" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Column="1" Width="130" Value="{Binding Mtu}" Minimum="576" Maximum="9000" FormatString="0" ShowButtonSpinner="False" />
+            </Grid>
+          </StackPanel>
+        </c:Glass>
+
+        <c:Glass>
+          <StackPanel Margin="18,16" Spacing="12">
+            <TextBlock Classes="h2" Text="{x:Static l:L.AppSection}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+              <StackPanel Spacing="2"><TextBlock Text="{x:Static l:L.StartUp}" /><TextBlock Classes="small muted" Text="{x:Static l:L.StartUpHint}" TextWrapping="Wrap" /></StackPanel>
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding StartUp}" AutomationProperties.Name="{x:Static l:L.StartUp}" VerticalAlignment="Center" />
+            </Grid>
+            <Grid ColumnDefinitions="*,170"><TextBlock Text="{x:Static l:L.ThemeLabel}" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding Themes}" SelectedIndex="{Binding ThemeIndex}" HorizontalAlignment="Stretch" /></Grid>
+            <Grid ColumnDefinitions="*,170"><TextBlock Text="{x:Static l:L.LanguageLabel}" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding Languages}" SelectedIndex="{Binding LanguageIndex}" HorizontalAlignment="Stretch" /></Grid>
+          </StackPanel>
+        </c:Glass>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

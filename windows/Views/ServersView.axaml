@@ -2,13 +2,15 @@
              xmlns:vm="using:WVpn.ViewModels" xmlns:c="using:WVpn.Controls" xmlns:l="using:WVpn.Core"
              x:Class="WVpn.Views.ServersView" x:DataType="vm:ServersPage">
   <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
-    <c:Glass Radius="20">
-      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="20" Margin="20,18" MinHeight="96">
-        <Button Classes="power" Classes.on="{Binding Shell.IsOn}" Classes.starting="{Binding Shell.IsStarting}" Classes.blocked="{Binding Shell.IsBlocked}"
+    <c:Glass Classes="hero" Classes.on="{Binding Shell.IsOn}">
+      <StackPanel Margin="20,18">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="20" MinHeight="96">
+        <Button Classes="power" Classes.on="{Binding Shell.IsLit}" Classes.blocked="{Binding Shell.IsBlocked}"
                 Command="{Binding Shell.ToggleCommand}" AutomationProperties.Name="{Binding Shell.ToggleText}" ToolTip.Tip="{Binding Shell.ToggleText}">
-          <Viewbox Width="34" Height="34"><Path Classes="icon" Data="{StaticResource IconPower}" /></Viewbox>
+          <Viewbox Width="34" Height="34"><Path Classes="icon" StrokeThickness="2.2" Data="{StaticResource IconPower}" /></Viewbox>
         </Button>
-        <Grid Grid.Column="1" RowDefinitions="Auto,Auto" VerticalAlignment="Center" RowSpacing="10">
+        <c:PowerRing Width="92" Height="92" DataContext="{Binding Shell}" Pending="{Binding IsStarting}" On="{Binding IsOn}" Switches="{Binding Switches}" Stroke="{DynamicResource Accent}" />
+        <Grid Grid.Column="1" RowDefinitions="Auto,Auto" VerticalAlignment="Center">
           <StackPanel Spacing="3">
             <TextBlock Classes="h1" Classes.bad="{Binding Shell.IsBlocked}" Text="{Binding Shell.StateText}" />
             <TextBlock Classes="muted" Text="{Binding Shell.ServerName}" TextTrimming="CharacterEllipsis" />
@@ -16,23 +18,54 @@
             <TextBlock Classes="small bad" Text="{Binding Shell.Error}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
                        IsVisible="{Binding Shell.Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
-          <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="22" IsVisible="{Binding Shell.IsOn}">
-            <StackPanel MinWidth="96">
-              <StackPanel Orientation="Horizontal" Spacing="5"><Viewbox Width="12" Height="12"><Path Classes="icon" Stroke="{DynamicResource Accent}" Data="{StaticResource IconDown}" /></Viewbox><TextBlock Classes="small muted" Text="{x:Static l:L.Download}" /></StackPanel>
-              <TextBlock FontWeight="SemiBold" Text="{Binding Shell.DownRate}" /><TextBlock Classes="small muted" Text="{Binding Shell.DownTotal}" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" MinWidth="96">
-              <StackPanel Orientation="Horizontal" Spacing="5"><Viewbox Width="12" Height="12"><Path Classes="icon" Stroke="{DynamicResource Up}" Data="{StaticResource IconUp}" /></Viewbox><TextBlock Classes="small muted" Text="{x:Static l:L.Upload}" /></StackPanel>
-              <TextBlock FontWeight="SemiBold" Text="{Binding Shell.UpRate}" /><TextBlock Classes="small muted" Text="{Binding Shell.UpTotal}" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" MinWidth="72">
-              <TextBlock Classes="small muted" Text="{x:Static l:L.Uptime}" />
-              <TextBlock FontWeight="SemiBold" Text="{Binding Shell.Uptime}" />
-            </StackPanel>
-            <c:SpeedChart Grid.Column="3" Height="54" Samples="{Binding Shell.Speed}" Down="{DynamicResource Accent}" Up="{DynamicResource Up}" />
-          </Grid>
+          <c:Slide Grid.Row="1" IsOpen="{Binding Shell.IsOn}">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*" ColumnSpacing="22" Margin="0,10,0,0">
+              <StackPanel Grid.Column="0" MinWidth="88">
+                <StackPanel Orientation="Horizontal" Spacing="4"><Viewbox Width="13" Height="13"><Path Classes="icon" Stroke="{DynamicResource Accent}" Data="{StaticResource IconDown}" /></Viewbox><TextBlock Classes="small muted" Text="{x:Static l:L.Download}" /></StackPanel>
+                <c:Flow FontWeight="SemiBold" Value="{Binding Shell.DownRate}" /><TextBlock Classes="small muted" Text="{Binding Shell.DownTotal}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" MinWidth="88">
+                <StackPanel Orientation="Horizontal" Spacing="4"><Viewbox Width="13" Height="13"><Path Classes="icon" Stroke="{DynamicResource Up}" Data="{StaticResource IconUp}" /></Viewbox><TextBlock Classes="small muted" Text="{x:Static l:L.Upload}" /></StackPanel>
+                <c:Flow FontWeight="SemiBold" Value="{Binding Shell.UpRate}" /><TextBlock Classes="small muted" Text="{Binding Shell.UpTotal}" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" MinWidth="88">
+                <TextBlock Classes="small muted" Text="{x:Static l:L.Uptime}" />
+                <TextBlock FontWeight="SemiBold" Text="{Binding Shell.Uptime}" /><TextBlock Classes="small muted" Text="{Binding Shell.Since}" />
+              </StackPanel>
+              <StackPanel Grid.Column="3" MinWidth="88" IsVisible="{Binding Shell.HasCpu}">
+                <TextBlock Classes="small muted" Text="{x:Static l:L.Processor}" />
+                <c:Flow FontWeight="SemiBold" Value="{Binding Shell.CpuLoad}" Percent="True" /><TextBlock Classes="small muted" Text="{Binding Shell.CpuXray}" />
+              </StackPanel>
+              <c:SpeedChart Grid.Column="4" Height="54" Samples="{Binding Shell.Speed}" Down="{DynamicResource Accent}" Up="{DynamicResource Up}" Muted="{DynamicResource Muted}" />
+            </Grid>
+          </c:Slide>
         </Grid>
       </Grid>
+      <c:Slide DataContext="{Binding Shell.Balancer}" x:DataType="vm:Balancer" IsOpen="{Binding IsShown}">
+        <StackPanel Margin="0,18,0,0" Spacing="8">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="small muted" Text="{x:Static l:L.BalancerTitle}" /><TextBlock Classes="small muted" Text="{Binding Summary}" />
+          </StackPanel>
+          <ScrollViewer MaxHeight="128">
+            <ItemsControl ItemsSource="{Binding Nodes}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><c:Columns c:Flip.From="Top" c:Flip.Appear="True" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:Node">
+                  <Border Classes="node" Classes.active="{Binding Active}" Classes.down="{Binding Down}" ToolTip.Tip="{Binding Hint}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                      <Border Classes="dot" Width="7" Height="7" Classes.live="{Binding Up}" Classes.bad="{Binding Down}" Classes.on="{Binding Waiting}" Classes.picked="{Binding Active}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" FontSize="13" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Classes="value" FontSize="13" Text="{Binding Value}" VerticalAlignment="Center" />
+                      <c:Shimmer Grid.Column="2" IsVisible="{Binding Waiting}" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </c:Slide>
+      </StackPanel>
     </c:Glass>
 
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
@@ -45,61 +78,74 @@
       </Button>
     </Grid>
 
-    <c:Glass Grid.Row="2" Radius="18">
+    <c:Glass Name="Block" IsVisible="{Binding Loaded}" Grid.Row="2" Radius="18" VerticalAlignment="Top">
       <Panel>
-        <ListBox Classes="plain" ItemsSource="{Binding Rows}" Margin="0,6" ScrollViewer.HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
+        <c:Lens Item="server" Of="{Binding #List}" Key="{Binding SelectedId}" />
+        <ListBox Name="List" Classes="plain" ItemsSource="{Binding Rows}" Margin="0,6" ScrollViewer.HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !IsEmpty}">
           <ListBox.DataTemplates>
             <DataTemplate DataType="vm:GroupRow">
-              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" Margin="12,8,16,4">
-                <Button Classes="quiet" Padding="6,0" MinHeight="30" HorizontalAlignment="Left" Command="{Binding FoldCommand}">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Viewbox Width="14" Height="14" Classes.closed="{Binding Closed}"><Path Classes="icon" Data="{StaticResource IconChevron}" /></Viewbox>
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4" Margin="12,8,16,4" RowDefinitions="Auto,Auto">
+                <Button Classes="quiet bare text" Padding="3,0,7,0" Margin="-4,0,0,0" MinHeight="28" FontWeight="SemiBold" HorizontalAlignment="Left" Command="{Binding FoldCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Decorator Classes="fold" Classes.closed="{Binding Closed}" VerticalAlignment="Center"><Viewbox Width="16" Height="16"><Path Classes="icon" Stroke="{DynamicResource Muted}" Data="{StaticResource IconChevron}" /></Viewbox></Decorator>
                     <TextBlock FontWeight="SemiBold" Text="{Binding Name}" /><TextBlock Classes="muted" Text="{Binding Count}" />
                   </StackPanel>
                 </Button>
-                <Button Grid.Column="1" Classes="quiet square" MinHeight="30" AutomationProperties.Name="{x:Static l:L.UpdateSub}" ToolTip.Tip="{x:Static l:L.UpdateSub}"
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14" Margin="0,0,8,0" VerticalAlignment="Center">
+                  <TextBlock Classes="small muted" Text="{Binding Usage}" IsVisible="{Binding Usage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <TextBlock Classes="small muted" Classes.bad="{Binding Ended}" Text="{Binding Until}" IsVisible="{Binding Until, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <TextBlock Classes="small muted" Text="{Binding Updated}" IsVisible="{Binding !HasProblem}" />
+                  <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasProblem}" ToolTip.Tip="{Binding Problem}">
+                    <Viewbox Width="14" Height="14"><Path Classes="icon" Stroke="{DynamicResource Warn}" Data="{StaticResource IconAlert}" /></Viewbox>
+                    <TextBlock Classes="small warn" Text="{x:Static l:L.NotUpdated}" />
+                  </StackPanel>
+                </StackPanel>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Classes="small" Margin="8,4,4,2" Text="{Binding Announce}" TextWrapping="Wrap" IsVisible="{Binding Announce, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <Button Grid.Column="2" Classes="quiet square bare" Classes.busy="{Binding Updating}" AutomationProperties.Name="{x:Static l:L.UpdateSub}" ToolTip.Tip="{x:Static l:L.UpdateSub}"
                         Command="{Binding UpdateCommand}" IsVisible="{Binding IsSubscription}" IsEnabled="{Binding !Updating}">
-                  <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource IconRefresh}" /></Viewbox>
+                  <Panel Classes.spin="{Binding Updating}"><Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource IconRefresh}" /></Viewbox></Panel>
                 </Button>
-                <Button Grid.Column="2" Classes="quiet square" MinHeight="30" AutomationProperties.Name="{x:Static l:L.TestAll}" Command="{Binding TestCommand}" IsEnabled="{Binding !Testing}" ToolTip.Tip="{x:Static l:L.TestHint}" AutomationProperties.HelpText="{x:Static l:L.TestHint}">
-                  <Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource IconPulse}" /></Viewbox>
+                <Button Grid.Column="3" Classes="quiet square bare" Classes.busy="{Binding Testing}" AutomationProperties.Name="{x:Static l:L.TestAll}" Command="{Binding TestCommand}" IsEnabled="{Binding !Testing}" ToolTip.Tip="{x:Static l:L.TestHint}" AutomationProperties.HelpText="{x:Static l:L.TestHint}">
+                  <Panel Classes.beat="{Binding Testing}"><Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource IconPulse}" /></Viewbox></Panel>
                 </Button>
               </Grid>
             </DataTemplate>
             <DataTemplate DataType="vm:ServerRow">
+              <c:Curtain Room="{Binding Room}">
               <Button Classes="server" Classes.on="{Binding IsSelected}" Click="Pick">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="12">
-                  <Ellipse Classes="dot" Classes.on="{Binding IsSelected}" Classes.live="{Binding IsLive}" VerticalAlignment="Center" />
+                  <Panel VerticalAlignment="Center"><Border Classes="dot" Classes.on="{Binding IsSelected}" Classes.live="{Binding IsLive}" /><Border Classes="dot ping" Classes.live="{Binding IsLive}" /></Panel>
                   <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                    <TextBlock FontWeight="Medium" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock FontWeight="550" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Classes="small muted" Text="{Binding Details}" />
                   </StackPanel>
                   <c:DelayBars Grid.Column="2" Width="60" Height="18" VerticalAlignment="Center" Values="{Binding History}" Bar="{DynamicResource Accent}" Bad="{DynamicResource Bad}" Opacity="0.7" />
-                  <Button Grid.Column="3" Classes="pill" Classes.good="{Binding Good}" Classes.fair="{Binding Fair}" Classes.bad="{Binding Bad}" VerticalAlignment="Center"
+                  <Button Grid.Column="3" Classes="pill" Classes.busy="{Binding Testing}" Classes.good="{Binding Good}" Classes.fair="{Binding Fair}" Classes.bad="{Binding Bad}" VerticalAlignment="Center"
                           Command="{Binding TestCommand}" IsEnabled="{Binding !Testing}" ToolTip.Tip="{x:Static l:L.TestHint}" AutomationProperties.HelpText="{x:Static l:L.TestHint}">
                     <Panel>
-                      <TextBlock Text="{Binding DelayText}" IsVisible="{Binding !Testing}" />
-                      <TextBlock Text="···" IsVisible="{Binding Testing}" />
+                      <TextBlock Text="{Binding DelayText}" c:FadeOn.Anew="{Binding Delay}" IsVisible="{Binding !Testing}" />
+                      <c:Shimmer IsVisible="{Binding Testing}" VerticalAlignment="Center" />
                     </Panel>
                   </Button>
-                  <Button Grid.Column="4" Classes="quiet square" MinHeight="30" AutomationProperties.Name="{x:Static l:L.More}" VerticalAlignment="Center">
+                  <Button Grid.Column="4" Classes="quiet square bare" AutomationProperties.Name="{x:Static l:L.More}" VerticalAlignment="Center">
                     <Viewbox Width="18" Height="18"><Path Classes="icon" StrokeThickness="3" Data="{StaticResource IconMore}" /></Viewbox>
                     <Button.Flyout>
                       <MenuFlyout Placement="BottomEdgeAlignedRight">
                         <MenuItem Header="{x:Static l:L.Rename}" Command="{Binding RenameCommand}" />
                         <MenuItem Header="{x:Static l:L.CopyLink}" Click="CopyLink" IsVisible="{Binding HasLink}" />
                         <MenuItem Header="{x:Static l:L.ServerJson}" Command="{Binding ConfigCommand}" />
-                        <MenuItem Header="{x:Static l:L.Delete}" Command="{Binding DeleteCommand}" />
+                        <MenuItem Classes="danger" Header="{x:Static l:L.Delete}" Command="{Binding DeleteCommand}" />
                       </MenuFlyout>
                     </Button.Flyout>
                   </Button>
                 </Grid>
               </Button>
+              </c:Curtain>
             </DataTemplate>
           </ListBox.DataTemplates>
         </ListBox>
-        <TextBlock Classes="muted" Text="{x:Static l:L.NothingFound}" IsVisible="{Binding NothingFound}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-        <StackPanel IsVisible="{Binding IsEmpty}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" MaxWidth="360" Margin="20">
+        <TextBlock Classes="muted" Text="{x:Static l:L.NothingFound}" Margin="20" IsVisible="{Binding NothingFound}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <StackPanel IsVisible="{Binding IsEmpty}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" MaxWidth="360" Margin="20,32">
           <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{x:Static l:L.NoServers}" />
           <TextBlock Classes="muted" TextAlignment="Center" TextWrapping="Wrap" Text="{x:Static l:L.NoServersHint}" />
           <Button Classes="primary" HorizontalAlignment="Center" Content="{x:Static l:L.Add}" Command="{Binding AddCommand}" />

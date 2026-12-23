@@ -31,6 +31,9 @@ public static class L
     public static string Download => T("Download", "Приём");
     public static string Upload => T("Upload", "Отдача");
     public static string Uptime => T("Time", "Время");
+    public static string Processor => T("CPU", "Процессор");
+    public static string NotUpdated => T("not updated", "не обновилась");
+    public static string BalancerTitle => T("Balancer", "Балансировщик");
     public static string Search => T("Search servers", "Найти сервер");
     public static string Add => T("Add", "Добавить");
     public static string TestAll => T("Test all", "Проверить все");
@@ -71,9 +74,9 @@ public static class L
     public static string ModeTun => T("Whole PC", "Весь компьютер");
     public static string ModeProxy => T("Browsers", "Браузеры");
     public static string ModeBoth => T("Both ways", "Оба способа");
-    public static string KillSwitch => T("Block the internet if the VPN drops", "Блокировать интернет, если VPN упал");
     public static string Kill => "Kill switch";
     public static string ProxyPort => T("Proxy port", "Порт прокси");
+    public static string SystemTitle => T("System", "Система");
     public static string AppSection => T("App", "Приложение");
     public static string StartUp => T("Open in the tray when Windows starts", "Запускать в трее вместе с Windows");
     public static string StartUpHint => T("The VPN itself comes back after a restart either way: its service does that.",
@@ -91,7 +94,6 @@ public static class L
     public static string RequestsHint => T("The panel chooses the format by User-Agent and counts devices by HWID.",
         "По User-Agent панель выбирает формат ответа, по HWID считает устройства.");
     public static string SendHwid => T("Send the HWID", "Отправлять HWID");
-    public static string WebHint => T("The same service also has a web interface on this PC.", "У той же службы есть и веб-интерфейс на этом компьютере.");
     public static string OpenWeb => T("Open the web interface", "Открыть веб-интерфейс");
 
     public static string Routes => T("Routing", "Маршруты");
@@ -123,4 +125,35 @@ public static class L
     public static string BackupLoad => T("Restore…", "Восстановить…");
     public static string ServerJson => T("Config (JSON)", "Конфиг (JSON)");
     public static string CopyText => T("Copy", "Скопировать");
+
+    public static string ThisPc => T("This PC", "Этот компьютер");
+    public static string Router => T("Router", "Роутер");
+    public static string RouterAdd => T("Add a router", "Добавить роутер");
+    public static string RouterWait => T("Connecting to the router…", "Соединение с роутером…");
+    public static string RouterRemove => T("Remove", "Убрать");
+    public static string RouterAddress => T("Address of w-vpn on the router, in the local network", "Адрес w-vpn на роутере, в локальной сети");
+    public static string SignInName => T("User name", "Имя для входа");
+    public static string Password => T("Password", "Пароль");
+    public static string PasswordSame => T("Leave the password empty to keep it", "Пустой пароль: оставить прежний");
+    public static string PasswordKept => T("The password is kept on this PC, encrypted by Windows.", "Пароль хранится на этом компьютере в зашифрованном Windows виде.");
+    public static string PasswordNew => T("New password, at least 6 characters", "Новый пароль, не короче 6 символов");
+    public static string PasswordAgain => T("The new password again", "Новый пароль ещё раз");
+    public static string PasswordChange => T("Change the password", "Сменить пароль");
+    public static string Lan => T("Local network", "Локальная сеть");
+    public static string Dns => T("DNS server", "DNS-сервер");
+    public static string DnsServerHint => T("Answers the network's DNS requests through Xray. Off: the router resolves names as before.", "Отвечает на DNS-запросы сети через Xray. Выключен: роутер определяет адреса как раньше.");
+    public static string DnsPort => T("DNS port", "Порт DNS");
+    public static string Proxy => T("SOCKS5 and HTTP proxy", "Прокси SOCKS5 и HTTP");
+    public static string ProxyHint => T("For devices and apps that use the VPN without changes to the routes of the router.", "Для устройств и программ, которым нужен VPN без изменения маршрутов на роутере.");
+    public static string Mtu => T("MTU of the tunnel", "MTU туннеля");
+    public static string TestTimeout => T("Seconds to wait for an answer", "Сколько секунд ждать ответа");
+    public static string HwidNew => T("New", "Новый");
+    public static string DeviceModel => T("Device model", "Модель устройства");
+    public static string DeviceOs => T("System", "Система");
+    public static string OsVersion => T("System version", "Версия системы");
+    public static string LogHint => T("Kept in memory only, the newest 3000 lines: nothing is written to the disk. A restart clears it.", "Хранится только в памяти, последние 3000 строк: на диск ничего не пишется. После перезапуска начинается заново.");
+    public static string LogLevel => T("Log level", "Уровень логирования");
+    public static string AccessLog => T("List every connection", "Записывать все соединения");
+    public static string AccessLogHint => T("Which device opened what and where it went: proxy, direct or block. To look for a problem; it takes CPU and soon pushes out the other messages.", "Какое устройство куда обратилось и как пошло: proxy, direct или block. Для поиска проблем: занимает процессор и быстро вытесняет остальные сообщения.");
+    public static string RunningConfig => T("Running config", "Рабочий конфиг");
 }

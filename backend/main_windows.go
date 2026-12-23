@@ -19,13 +19,11 @@ import (
 	"github.com/waylndru/w-vpn-mikrotik/internal/desktop"
 	"github.com/waylndru/w-vpn-mikrotik/internal/netsetup"
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
-	"github.com/waylndru/w-vpn-mikrotik/internal/webui"
 	"github.com/waylndru/w-vpn-mikrotik/internal/xray"
 )
 
 // The service of the Windows app: the same API as on a router, for the app's
-// window over a pipe and for a browser on this PC's loopback.
-const listenAddr = "127.0.0.1:17880"
+// window over a pipe. No port is open and there is no web page.
 
 const usage = `w-vpn %s
 
@@ -97,48 +95,31 @@ func install() error {
 	if err != nil {
 		return err
 	}
-	pw := ""
 	err = desktop.Install(filepath.Dir(self), dir, func() error {
-		_, p, err := openData()
-		pw = p
+		_, err := openData()
 		return err
 	})
 	if err != nil {
-		if pw != "" { // set already, and never shown again
-			printLogin(pw)
-		}
 		return err
 	}
-	fmt.Println("w-vpn is installed and running. Open http://" + listenAddr)
-	printLogin(pw)
+	fmt.Println("w-vpn is installed and running. Its window: " + filepath.Join(dir, "w-vpn.exe"))
 	return nil
 }
 
-func printLogin(pw string) {
-	if pw == "" {
-		fmt.Println("The login is the one you had.")
-		return
-	}
-	fmt.Println("Login: admin   Password: " + pw + "\nWrite it down: it is shown only now. It can be changed in Settings.")
-}
-
-// openData opens the state, and on the first start gives it a random password,
-// which it returns.
-func openData() (st *store.Store, newPassword string, err error) {
+// openData opens the state. A new one gets a random password: nothing asks for
+// it on a PC, but it must not be the one that new routers have.
+func openData() (*store.Store, error) {
 	dir, err := desktop.DataDir()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if err := desktop.SecureDataDir(dir); err != nil {
-		return nil, "", fmt.Errorf("%s: %w", dir, err)
+		return nil, fmt.Errorf("%s: %w", dir, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "state.json")); errors.Is(err, os.ErrNotExist) {
-		newPassword = randHex(6)
-		os.Setenv("WVPN_USER", "admin")
-		os.Setenv("WVPN_PASSWORD", newPassword)
+		os.Setenv("WVPN_PASSWORD", randHex(16))
 	}
-	st, err = store.Open(dir, defaults)
-	return st, newPassword, err
+	return store.Open(dir, defaults)
 }
 
 func serviceMain() {
@@ -172,12 +153,12 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 		log.Printf("job: %v", err)
 	}
 	// taken first: a second copy has to stop before it touches anything
-	ln, err := net.Listen("tcp", listenAddr)
+	pipe, err := desktop.ListenPipe()
 	if err != nil {
 		return fmt.Errorf("w-vpn seems to run already: %w", err)
 	}
-	defer ln.Close()
-	st, pw, err := openData()
+	defer pipe.Close()
+	st, err := openData()
 	if err != nil {
 		return err
 	}
@@ -202,7 +183,7 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 	logs.Add("[w-vpn] starting " + version)
 	mgr := xray.NewManager(xenv, logs)
 	ns := &netsetup.Setup{TunName: xray.DesktopTunName, Log: logs.Add}
-	srv := api.New(version, st, xenv, cores, mgr, ns, logs, webui.FS())
+	srv := api.New(version, st, xenv, cores, mgr, ns, logs, nil)
 	guard := &desktop.KillSwitch{TUN: netip.MustParsePrefix(xray.TunGateway).Addr(), LAN: xray.LanPrefixes()}
 	srv.Guard = func(on bool) error { return guard.Set(on, xenv.Bin(), self) }
 	// names are found by Windows, through the VPN. While the VPN is down behind
@@ -216,12 +197,6 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 		}
 		return d.DialContext(ctx, network, addr)
 	}
-	pipe, err := desktop.ListenPipe()
-	if err != nil {
-		return fmt.Errorf("pipe for the window: %w", err)
-	}
-	defer pipe.Close()
-
 	// not ctx: the proxy goes back before Xray, which serves it, stops
 	pctx, stopProxy := context.WithCancel(context.Background())
 	defer stopProxy()
@@ -241,16 +216,10 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 	}()
 
 	srv.Start(ctx)
-	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	local := &http.Server{Handler: srv.WithWebLink(srv.LocalHandler(), "http://"+listenAddr), ReadHeaderTimeout: 10 * time.Second}
-	failed := make(chan error, 2)
-	go func() { failed <- hs.Serve(ln) }()
-	go func() { failed <- local.Serve(pipe) }()
-	logs.Add("[w-vpn] API on " + listenAddr)
-	fmt.Fprintln(out, "w-vpn runs. Open http://"+listenAddr+"   Ctrl+C stops it.")
-	if out != io.Discard {
-		printLogin(pw)
-	}
+	hs := &http.Server{Handler: srv.LocalHandler(), ReadHeaderTimeout: 10 * time.Second}
+	failed := make(chan error, 1)
+	go func() { failed <- hs.Serve(pipe) }()
+	fmt.Fprintln(out, "w-vpn runs. Ctrl+C stops it.")
 
 	select {
 	case <-ctx.Done():
@@ -263,7 +232,6 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = hs.Shutdown(sctx)
-	_ = local.Close()
 	_ = guard.Set(false)
 	return err
 }

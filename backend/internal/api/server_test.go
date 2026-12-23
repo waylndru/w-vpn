@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
@@ -239,26 +238,6 @@ func TestKillSwitch(t *testing.T) {
 	broken = errors.New("no filters")
 	if w := call(s.handleSelect, "a", ""); w.Code == 200 || s.mgr.Status().Running {
 		t.Errorf("without a working block: HTTP %d, Xray %v", w.Code, s.mgr.Status().Running)
-	}
-}
-
-func TestWebLinkWorksOnce(t *testing.T) {
-	s := testServer(t)
-	s.ui = fstest.MapFS{}
-	key := s.enter.newKey()
-	enter := func(key string) int {
-		w := httptest.NewRecorder()
-		s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/enter?key="+key, nil))
-		return len(w.Result().Cookies())
-	}
-	if enter("") != 0 || enter("x") != 0 {
-		t.Error("let in without the key")
-	}
-	if enter(key) != 1 {
-		t.Error("the key does not work")
-	}
-	if enter(key) != 0 || enter("") != 0 {
-		t.Error("the key worked twice")
 	}
 }
 

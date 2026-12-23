@@ -48,7 +48,6 @@ type Server struct {
 	pick  balancerPick
 
 	coreNotes coreNotes
-	enter     enterKey
 }
 
 func New(version string, st *store.Store, env xray.Env, cores *xray.Cores, mgr *xray.Manager, ns *netsetup.Setup,
@@ -95,7 +94,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/me", s.handleMe)
-	mux.HandleFunc("GET /enter", s.handleEnter)
 	mux.Handle("/api/", s.requireAuth(s.LocalHandler()))
 	mux.Handle("/", s.uiHandler())
 	return securityHeaders(mux)
@@ -134,17 +132,6 @@ func (s *Server) LocalHandler() http.Handler {
 	api.HandleFunc("POST /api/restore", s.handleRestore)
 	api.HandleFunc("POST /api/password", s.handlePassword)
 	return api
-}
-
-// WithWebLink adds to LocalHandler a way into the web UI at base without the
-// password, for the "open the web interface" button.
-func (s *Server) WithWebLink(local http.Handler, base string) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/web-link", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"url": base + "/enter?key=" + s.enter.newKey()})
-	})
-	mux.Handle("/", local)
-	return mux
 }
 
 // ------------------------------------------------------------- applying

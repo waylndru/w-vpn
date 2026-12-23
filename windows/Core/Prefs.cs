@@ -8,6 +8,7 @@ public sealed class Prefs
 {
     public string Theme { get; set; } = "";    // "", "dark", "light"
     public string Language { get; set; } = ""; // "", "en", "ru"
+    public List<Router> Routers { get; set; } = [];
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "w-vpn");
     static string File => Path.Combine(Dir, "window.json");
@@ -23,7 +24,9 @@ public sealed class Prefs
         try
         {
             Directory.CreateDirectory(Dir);
-            System.IO.File.WriteAllText(File, JsonSerializer.Serialize(this, Json.Default.Prefs));
+            // aside first: a power cut must not cost the list of routers
+            System.IO.File.WriteAllText(File + ".new", JsonSerializer.Serialize(this, Json.Default.Prefs));
+            System.IO.File.Move(File + ".new", File, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

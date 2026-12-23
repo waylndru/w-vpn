@@ -1,0 +1,184 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WVpn.ViewModels" xmlns:v="using:WVpn.Views" xmlns:c="using:WVpn.Controls" xmlns:l="using:WVpn.Core"
+             x:Class="WVpn.Views.MainView" x:DataType="vm:Shell">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:ServersPage"><v:ServersView /></DataTemplate>
+    <DataTemplate DataType="vm:SubscriptionsPage"><v:SubscriptionsView /></DataTemplate>
+    <DataTemplate DataType="vm:RoutesPage"><v:RoutesView /></DataTemplate>
+    <DataTemplate DataType="vm:LogsPage"><v:LogsView /></DataTemplate>
+    <DataTemplate DataType="vm:SettingsPage"><v:SettingsView /></DataTemplate>
+    <DataTemplate DataType="vm:SystemPage"><v:SystemView /></DataTemplate>
+    <DataTemplate DataType="vm:ConfirmDialog"><TextBlock Text="{Binding Text}" TextWrapping="Wrap" /></DataTemplate>
+    <DataTemplate DataType="vm:NameDialog"><TextBox Text="{Binding Name}" /></DataTemplate>
+    <DataTemplate DataType="vm:JsonDialog">
+      <StackPanel Spacing="8">
+        <TextBox Classes="code" Height="340" Text="{Binding Text}" IsReadOnly="{Binding ReadOnly}" AutomationProperties.Name="{x:Static l:L.ServerJson}" />
+        <Button HorizontalAlignment="Left" Content="{x:Static l:L.CopyText}" Click="CopyJson" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:AddDialog">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="small muted" Text="{x:Static l:L.AddText}" />
+        <TextBox Text="{Binding Text}" AcceptsReturn="True" Height="130" TextWrapping="Wrap" VerticalContentAlignment="Top" />
+        <TextBlock Classes="small muted" Margin="0,6,0,0" Text="{x:Static l:L.AddName}" />
+        <TextBox Text="{Binding Name}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:RouterDialog">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="small muted" Text="{x:Static l:L.RouterAddress}" TextWrapping="Wrap" /><TextBox Text="{Binding Address}" PlaceholderText="192.168.88.5:8080" />
+        <TextBlock Classes="small muted" Margin="0,6,0,0" Text="{x:Static l:L.AddName}" /><TextBox Text="{Binding Name}" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,6,0,0">
+          <StackPanel Spacing="6"><TextBlock Classes="small muted" Text="{x:Static l:L.SignInName}" /><TextBox Text="{Binding User}" /></StackPanel>
+          <StackPanel Grid.Column="1" Spacing="6"><TextBlock Classes="small muted" Text="{x:Static l:L.Password}" />
+            <TextBox Text="{Binding Password}" PasswordChar="•" AutomationProperties.Name="{x:Static l:L.Password}" /></StackPanel>
+        </Grid>
+        <TextBlock Classes="small muted" Text="{x:Static l:L.PasswordSame}" IsVisible="{Binding !IsNew}" />
+        <TextBlock Classes="small muted" Text="{x:Static l:L.PasswordKept}" TextWrapping="Wrap" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:PasswordDialog">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" IsVisible="{Binding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Classes="small muted" Text="{x:Static l:L.SignInName}" /><TextBox Text="{Binding User}" />
+        <TextBlock Classes="small muted" Margin="0,6,0,0" Text="{x:Static l:L.PasswordNew}" /><TextBox Text="{Binding Password}" PasswordChar="•" AutomationProperties.Name="{x:Static l:L.PasswordNew}" />
+        <TextBlock Classes="small muted" Margin="0,6,0,0" Text="{x:Static l:L.PasswordAgain}" /><TextBox Text="{Binding Again}" PasswordChar="•" AutomationProperties.Name="{x:Static l:L.PasswordAgain}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:SubscriptionDialog">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="small muted" Text="{x:Static l:L.Name}" /><TextBox Text="{Binding Name}" />
+        <TextBlock Classes="small muted" Margin="0,6,0,0" Text="{x:Static l:L.Address}" /><TextBox Text="{Binding Url}" />
+        <CheckBox Margin="0,6,0,0" Content="{x:Static l:L.AutoUpdate}" IsChecked="{Binding AutoUpdate}" />
+        <TextBlock Classes="small muted" Text="{x:Static l:L.Every}" TextWrapping="Wrap" />
+        <NumericUpDown Value="{Binding Hours}" Minimum="0" Maximum="720" FormatString="0" IsEnabled="{Binding AutoUpdate}" HorizontalAlignment="Left" Width="130" />
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <Panel>
+    <Panel Name="Scene">
+    <c:Backdrop />
+    <Grid ColumnDefinitions="208,*" Margin="14,36,14,14">
+      <c:Glass Radius="18">
+        <Panel Margin="10,14">
+        <c:Lens Item="page" Of="{Binding #Side}" Key="{Binding Page}" />
+        <c:Lens Item="device" Of="{Binding #Side}" Key="{Binding Hub.Current}" />
+        <DockPanel Name="Side">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="8,0,0,16">
+            <Image Source="/Assets/logo.png" Width="32" Height="32" />
+            <TextBlock Classes="h2" FontSize="17" Text="w-vpn" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel DockPanel.Dock="Bottom" Spacing="8">
+            <Button Classes="nav page" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=System}" Command="{Binding Hub.OpenSystemCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconSystem}" /></Viewbox><TextBlock Text="{x:Static l:L.SystemTitle}" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+            <TextBlock Classes="small muted" Margin="12,0" Text="{Binding System.Version, FallbackValue=''}" />
+          </StackPanel>
+          <StackPanel DockPanel.Dock="Top" Spacing="2">
+            <ScrollViewer MaxHeight="146">
+              <ItemsControl ItemsSource="{Binding Hub.Devices}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:Shell">
+                    <Button Classes="nav device" Margin="0,1" MinHeight="34" Classes.on="{Binding IsCurrent}" Command="{Binding PickCommand}" AutomationProperties.Name="{Binding Name}">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="15">
+                        <Border Classes="dot" Margin="5,0,0,0" Classes.on="{Binding IsStarting}" Classes.live="{Binding IsOn}" Classes.bad="{Binding NoService}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <Button Classes="nav" MinHeight="34" Command="{Binding Hub.AddCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconPlus}" /></Viewbox><TextBlock Text="{x:Static l:L.RouterAdd}" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+            <Border Height="1" Background="{DynamicResource Line}" Margin="8,8,8,10" />
+          </StackPanel>
+          <ScrollViewer Margin="0,0,0,6">
+          <StackPanel Spacing="2">
+            <Button Classes="nav page" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=Servers}" Command="{Binding GoCommand}" CommandParameter="Servers">
+              <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconServers}" /></Viewbox><TextBlock Text="{x:Static l:L.Servers}" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+            <Button Classes="nav page" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=Subscriptions}" Command="{Binding GoCommand}" CommandParameter="Subscriptions">
+              <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconSubs}" /></Viewbox><TextBlock Text="{x:Static l:L.Subscriptions}" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+            <Button Classes="nav page" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=Routes}" Command="{Binding GoCommand}" CommandParameter="Routes">
+              <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconRoutes}" /></Viewbox><TextBlock Text="{x:Static l:L.Routes}" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+            <Button Classes="nav page" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=Logs}" Command="{Binding GoCommand}" CommandParameter="Logs">
+              <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconLogs}" /></Viewbox><TextBlock Text="{x:Static l:L.Logs}" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+            <Button Classes="nav page" Classes.on="{Binding Page, Converter={x:Static v:Is.Page}, ConverterParameter=Settings}" Command="{Binding GoCommand}" CommandParameter="Settings">
+              <StackPanel Orientation="Horizontal" Spacing="10"><Viewbox Width="18" Height="18"><Path Classes="icon" Data="{StaticResource IconSettings}" /></Viewbox><TextBlock Text="{x:Static l:L.Settings}" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+          </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+        </Panel>
+      </c:Glass>
+
+      <DockPanel Grid.Column="1" Margin="14,0,0,0">
+        <c:Glass Classes="appear" DockPanel.Dock="Top" Margin="0,0,0,12" IsVisible="{Binding OtherVersion, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <DockPanel Margin="16,10">
+            <Button DockPanel.Dock="Right" Classes="primary" Content="{Binding UpdateText}" Command="{Binding InstallCommand}" IsEnabled="{Binding !Installing}" />
+            <TextBlock Text="{Binding OtherVersion}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </DockPanel>
+        </c:Glass>
+        <Panel>
+          <TransitioningContentControl Content="{Binding PageModel}" IsVisible="{Binding HasPage}">
+            <TransitioningContentControl.PageTransition><c:Rise /></TransitioningContentControl.PageTransition>
+          </TransitioningContentControl>
+          <StackPanel IsVisible="{Binding IsWaiting}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
+            <TextBlock Classes="muted" Text="{x:Static l:L.RouterWait}" />
+            <ProgressBar IsIndeterminate="True" />
+          </StackPanel>
+          <c:Glass Classes="appear" IsVisible="{Binding HasProblem}" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Radius="22">
+            <StackPanel Margin="32" Spacing="14">
+              <Image Source="/Assets/logo.png" Width="64" Height="64" />
+              <TextBlock Classes="h1" Text="{Binding ServiceTitle}" TextAlignment="Center" TextWrapping="Wrap" />
+              <TextBlock Classes="muted" Text="{Binding ServiceText}" TextAlignment="Center" TextWrapping="Wrap" />
+              <Button Classes="primary" MinHeight="42" HorizontalAlignment="Center" Padding="28,0" Content="{Binding ServiceButton}" Command="{Binding InstallCommand}" IsEnabled="{Binding !Installing}" />
+              <Button Classes="quiet" HorizontalAlignment="Center" Content="{x:Static l:L.RouterRemove}" Command="{Binding RemoveRouterCommand}" IsVisible="{Binding IsRouter}" />
+              <ProgressBar IsIndeterminate="True" IsVisible="{Binding Installing}" />
+            </StackPanel>
+          </c:Glass>
+        </Panel>
+      </DockPanel>
+    </Grid>
+
+    </Panel>
+
+    <c:Fade Value="{Binding Dialog}" Behind="{Binding #Scene}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+      <c:Fade.ContentTemplate>
+        <DataTemplate DataType="vm:Dialog">
+          <Panel Background="{DynamicResource Veil}">
+            <c:Glass Classes="modal" Solid="True" Frosted="True" Radius="26" Width="{Binding Width}" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <StackPanel Margin="22,20" Spacing="14">
+                <TextBlock Classes="h2" FontSize="17" Text="{Binding Title}" />
+                <ContentControl Content="{Binding}" ContentTemplate="{x:Null}" />
+                <TextBlock Classes="bad small" Text="{Binding Error}" TextWrapping="Wrap" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <ProgressBar IsIndeterminate="True" IsVisible="{Binding Busy}" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                  <Button Content="{x:Static l:L.Cancel}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding !Busy}" Command="{Binding $parent[v:MainView].((vm:Shell)DataContext).DismissCommand}" />
+                  <Button Classes="primary" Classes.danger="{Binding Danger}" Content="{Binding AcceptText}" IsEnabled="{Binding !Busy}" Command="{Binding $parent[v:MainView].((vm:Shell)DataContext).AcceptCommand}" />
+                </StackPanel>
+              </StackPanel>
+            </c:Glass>
+          </Panel>
+        </DataTemplate>
+      </c:Fade.ContentTemplate>
+    </c:Fade>
+
+    <ItemsControl ItemsSource="{Binding Hub.Toasts}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="18" MaxWidth="420">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" c:Flip.From="Bottom" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="vm:Toast">
+          <c:Glass Classes="toast" Classes.leaving="{Binding Leaving}" Solid="True" Radius="10" HorizontalAlignment="Right">
+            <Border Classes="edge" Classes.bad="{Binding Bad}" CornerRadius="10" BorderThickness="3,0,0,0" Padding="14,10"><TextBlock Text="{Binding Text}" TextWrapping="Wrap" /></Border>
+          </c:Glass>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </Panel>
+</UserControl>

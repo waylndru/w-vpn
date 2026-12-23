@@ -6,6 +6,12 @@ using WVpn.Core;
 
 namespace WVpn.ViewModels;
 
+/// <summary>What belongs to this PC alone: how it is connected, the look of the window. The same settings, another page.</summary>
+public sealed record SystemPage(Shell Shell)
+{
+    public SettingsPage Settings => Shell.Settings;
+}
+
 public sealed partial class SettingsPage(Shell shell) : ObservableObject
 {
     public Shell Shell => shell;
@@ -16,6 +22,17 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     string mode = "tun";
     [ObservableProperty] bool killSwitch;
     [ObservableProperty] decimal? proxyPort = 17881;
+    [ObservableProperty] bool dnsEnabled;
+    [ObservableProperty] decimal? dnsPort = 53;
+    [ObservableProperty] bool proxyEnabled;
+    [ObservableProperty] decimal? mtu = 1500;
+    [ObservableProperty] decimal? testTimeout = 5;
+    [ObservableProperty] string logLevel = "warning";
+    [ObservableProperty] bool accessLog;
+    [ObservableProperty] string deviceModel = "";
+    [ObservableProperty] string deviceOs = "";
+    [ObservableProperty] string osVersion = "";
+
     [ObservableProperty] bool autoTest;
     [ObservableProperty] decimal? autoTestMinutes = 1;
     [ObservableProperty] string testUrl = "";
@@ -39,17 +56,22 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
         _ => L.T("All programs. The local network stays direct.", "Все программы. Локальная сеть остаётся напрямую."),
     };
     public string KillHint => Mode == "proxy"
-        ? L.T("In this mode it only holds back the programs that use the proxy; the rest go direct anyway.",
-              "В этом режиме удержит только программы, которые ходят через прокси: остальные и так идут напрямую.")
-        : L.T("While the VPN is on but not working, programs get no internet instead of the direct one. The local network stays.",
-              "Пока VPN включён, но не работает, у программ не будет интернета вместо прямого доступа. Локальная сеть останется.");
+        ? L.T("Blocks the internet if the VPN drops. In this mode it only holds back the programs that use the proxy; the rest go direct anyway.",
+              "Блокирует интернет, если VPN упал. В этом режиме удержит только программы, которые ходят через прокси: остальные и так идут напрямую.")
+        : L.T("Blocks the internet if the VPN drops: until it is back, programs do not go direct. The local network stays.",
+              "Блокирует интернет, если VPN упал: пока он не вернётся, программы не пойдут напрямую. Локальная сеть останется.");
 
     public bool StartUp { get => Autostart.On; set { Autostart.On = value; OnPropertyChanged(); } }
 
     public string About => shell.System is { } s ? $"w-vpn {s.Version} · Xray {s.XrayVersion}" : "";
 
-    public Action? LookChanged { get; set; }
-    void Look(Action change) { change(); shell.Prefs.Save(); LookChanged?.Invoke(); }
+    public string Where => shell.System is { LanIface: { } i, ContainerIp: var ip } && shell.IsRouter ? $"{i} {ip}" : "";
+    public string Address => shell.Router?.Address ?? "";
+    public string[] LogLevels { get; } = ["debug", "info", "warning", "error", "none"];
+
+    /// <summary>Set by the app; true if the texts have changed too.</summary>
+    public Action<bool>? LookChanged { get; set; }
+    void Look(Action change, bool texts = false) { change(); shell.Prefs.Save(); LookChanged?.Invoke(texts); }
     public int ThemeIndex
     {
         get => Array.IndexOf(["", "dark", "light"], shell.Prefs.Theme);
@@ -58,7 +80,7 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     public int LanguageIndex
     {
         get => Array.IndexOf(["", "en", "ru"], shell.Prefs.Language);
-        set { if (value >= 0 && value != LanguageIndex) Look(() => shell.Prefs.Language = new[] { "", "en", "ru" }[value]); }
+        set { if (value >= 0 && value != LanguageIndex) Look(() => shell.Prefs.Language = new[] { "", "en", "ru" }[value], true); }
     }
     public string[] Themes => [L.AsWindows, L.Dark, L.Light];
     public string[] Languages => [L.AsWindows, "English", "Русский"];
@@ -73,20 +95,38 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     {
         stored = s;
         filling = true;
-        Mode = (string?)s["mode"] ?? "tun";
-        KillSwitch = (bool?)s["killSwitch"] ?? false;
         ProxyPort = (int?)s["proxyPort"];
-        AutoTest = (bool?)s["autoTest"] ?? false;
+        DnsPort = (int?)s["dnsPort"];
+        Mtu = (int?)s["mtu"];
+        TestTimeout = (int?)s["testTimeout"];
         AutoTestMinutes = (int?)s["autoTestMinutes"];
         TestUrl = (string?)s["testUrl"] ?? "";
         UserAgent = (string?)s["userAgent"] ?? "";
-        SendHwid = (bool?)s["sendHwid"] ?? false;
         Hwid = (string?)s["hwid"] ?? "";
+        DeviceModel = (string?)s["deviceModel"] ?? "";
+        DeviceOs = (string?)s["deviceOs"] ?? "";
+        OsVersion = (string?)s["osVersion"] ?? "";
         GeoIpUrl = (string?)s["geoipUrl"] ?? "";
         GeoSiteUrl = (string?)s["geositeUrl"] ?? "";
-        filling = false;
         Dirty = false;
+        FillSwitches(s);
         OnPropertyChanged(nameof(About));
+        OnPropertyChanged(nameof(Where));
+    }
+
+    void FillSwitches(JsonObject s)
+    {
+        stored = s;
+        filling = true;
+        Mode = (string?)s["mode"] ?? "tun";
+        KillSwitch = (bool?)s["killSwitch"] ?? false;
+        DnsEnabled = (bool?)s["dnsEnabled"] ?? false;
+        ProxyEnabled = (bool?)s["proxyEnabled"] ?? false;
+        AutoTest = (bool?)s["autoTest"] ?? false;
+        SendHwid = (bool?)s["sendHwid"] ?? false;
+        AccessLog = (bool?)s["accessLog"] ?? false;
+        LogLevel = (string?)s["logLevel"] ?? "warning";
+        filling = false;
     }
 
     protected override void OnPropertyChanged(global::System.ComponentModel.PropertyChangedEventArgs e)
@@ -95,49 +135,102 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
         if (filling || stored == null) return;
         switch (e.PropertyName)
         {
-            case nameof(Mode) or nameof(KillSwitch) or nameof(AutoTest) or nameof(SendHwid): // a switch works at once
-                _ = Store();
+            case nameof(Mode) or nameof(KillSwitch) or nameof(AutoTest) or nameof(SendHwid)
+                or nameof(DnsEnabled) or nameof(ProxyEnabled) or nameof(AccessLog) or nameof(LogLevel): // a switch works at once
+                _ = Store(false);
                 break;
             case nameof(ProxyPort) or nameof(AutoTestMinutes) or nameof(TestUrl) or nameof(UserAgent) or nameof(Hwid)
-                or nameof(GeoIpUrl) or nameof(GeoSiteUrl):
+                or nameof(GeoIpUrl) or nameof(GeoSiteUrl) or nameof(DnsPort) or nameof(Mtu) or nameof(TestTimeout)
+                or nameof(DeviceModel) or nameof(DeviceOs) or nameof(OsVersion):
                 Dirty = true;
                 break;
         }
     }
 
-    [RelayCommand] Task Save() => Store();
+    [RelayCommand] Task Save() => Store(true);
 
     [RelayCommand]
     void Undo() { if (stored != null) Fill(stored); }
 
-    async Task Store()
+    /// <summary>A switch is sent alone: what is typed waits for Save.</summary>
+    async Task Store(bool typed)
     {
         if (stored == null || Saving) return;
         Saving = true;
         var s = new JsonObject();
         // on top of what is in force now: the routing page saves to the same place
-        if (!await shell.Try(async () => s = await shell.Api.Get("settings", Json.Default.JsonObject))) { Saving = false; return; }
-        s["mode"] = Mode;
-        s["killSwitch"] = KillSwitch;
-        s["proxyPort"] = (int)(ProxyPort ?? 0);
+        if (!await shell.Try(async () => s = await shell.Api.Get("settings", Json.Default.JsonObject)))
+        {
+            Saving = false;
+            if (!typed) FillSwitches(stored);
+            return;
+        }
+        if (shell.IsRouter)
+        {
+            s["dnsEnabled"] = DnsEnabled;
+            s["proxyEnabled"] = ProxyEnabled;
+        }
+        else
+        {
+            s["mode"] = Mode;
+            s["killSwitch"] = KillSwitch;
+        }
         s["autoTest"] = AutoTest;
-        s["autoTestMinutes"] = (int)(AutoTestMinutes ?? 0);
-        s["testUrl"] = TestUrl.Trim();
-        s["userAgent"] = UserAgent.Trim();
         s["sendHwid"] = SendHwid;
-        s["hwid"] = Hwid.Trim();
-        s["geoipUrl"] = GeoIpUrl.Trim();
-        s["geositeUrl"] = GeoSiteUrl.Trim();
+        s["accessLog"] = AccessLog;
+        s["logLevel"] = LogLevel;
+        if (typed)
+        {
+            if (shell.IsRouter) s["dnsPort"] = (int)(DnsPort ?? 0);
+            s["proxyPort"] = (int)(ProxyPort ?? 0);
+            s["mtu"] = (int)(Mtu ?? 0);
+            s["testTimeout"] = (int)(TestTimeout ?? 0);
+            s["autoTestMinutes"] = (int)(AutoTestMinutes ?? 0);
+            s["testUrl"] = TestUrl.Trim();
+            s["userAgent"] = UserAgent.Trim();
+            s["hwid"] = Hwid.Trim();
+            s["deviceModel"] = DeviceModel.Trim();
+            s["deviceOs"] = DeviceOs.Trim();
+            s["osVersion"] = OsVersion.Trim();
+            s["geoipUrl"] = GeoIpUrl.Trim();
+            s["geositeUrl"] = GeoSiteUrl.Trim();
+        }
         var ok = await shell.Try(() => shell.Api.Put("settings", s, Json.Default.JsonObject));
         Saving = false;
-        if (ok) Fill(s);
-        else if (!Dirty) Fill(stored); // a switch goes back to what is in force
+        if (ok && (typed || !Dirty)) Fill(s);
+        else if (ok) FillSwitches(s);
+        else if (!typed) FillSwitches(stored); // a switch goes back to what is in force
         await shell.Poll();
     }
 
     [RelayCommand]
-    Task OpenWeb() => shell.Try(async () =>
-        Installed.OpenLink((string?)(await shell.Api.Post("web-link", "{}", Json.Default.JsonObject))["url"]));
+    void OpenWeb() => Installed.OpenLink(shell.Router?.Address);
+
+    [RelayCommand]
+    void Agent(string name) => UserAgent = name != "" ? name : $"w-vpn-mikrotik/{shell.System?.Version ?? "dev"}";
+
+    [RelayCommand]
+    void NewHwid() => shell.Dialog = new ConfirmDialog
+    {
+        Title = L.T("A new HWID?", "Новый HWID?"), AcceptText = L.T("Make a new one", "Создать новый"),
+        Text = L.T("The panel will count it as a new device. It is in force after Save.", "Панель посчитает его новым устройством. Заработает после сохранения."),
+        Accept = () =>
+        {
+            Hwid = Convert.ToHexStringLower(global::System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
+            return Task.CompletedTask;
+        },
+    };
+
+    [RelayCommand]
+    Task Running() => shell.Try(async () =>
+    {
+        var text = JsonText.Pretty(await shell.Api.GetText("config"));
+        shell.Dialog = new JsonDialog
+        {
+            Title = L.RunningConfig, AcceptText = L.T("Close", "Закрыть"), Text = text, Width = 700, ReadOnly = true,
+            Accept = () => Task.CompletedTask,
+        };
+    });
 
     /// <summary>The page is on the screen: also what takes longer to find out.</summary>
     public async Task Open()
@@ -227,12 +320,15 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
 
     // --------------------------------------------------------------- backup
 
+    public string FileTag => shell.IsRouter ? string.Concat(shell.Name.Split(Path.GetInvalidFileNameChars())) + "-" : "";
     public Task<string> Backup() => shell.Api.GetText("backup");
 
     public void Restore(string text) => shell.Dialog = new ConfirmDialog
     {
         Title = L.T("Restore from this file?", "Восстановить из этого файла?"), AcceptText = L.T("Restore", "Восстановить"), Danger = true,
-        Text = L.T("It replaces all servers, subscriptions and settings. The mode, the kill switch and the HWID of this PC stay.",
+        Text = shell.IsRouter ? L.T("It replaces all servers, subscriptions and settings of the router. Its HWID stays.",
+            "Он заменит все серверы, подписки и настройки роутера. Его HWID останется.")
+            : L.T("It replaces all servers, subscriptions and settings. The mode, the kill switch and the HWID of this PC stay.",
             "Он заменит все серверы, подписки и настройки. Режим, kill switch и HWID этого компьютера останутся."),
         Accept = async () =>
         {

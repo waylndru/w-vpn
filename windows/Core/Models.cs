@@ -4,9 +4,14 @@ namespace WVpn.Core;
 
 // What the service answers; only the fields the window shows.
 
-public record Status(string? Version, bool Enabled, bool Guarded, XrayStatus Xray, Server? Selected, Traffic? Traffic);
+public record Status(string? Version, bool Enabled, bool Guarded, XrayStatus Xray, Server? Selected, Traffic? Traffic,
+    Cpu? Cpu, List<BalancerServer>? Balancer, List<string>? BalancerPick);
 public record XrayStatus(bool Running, long StartedAt, string? LastError);
-public record Traffic(Counter? Total);
+public record Traffic(Counter? Total, Dictionary<string, Counter>? Outbounds, Dictionary<string, Health>? Observatory, double MemoryMb);
+/// <summary>What the observatory of Xray knows of a server; its own JSON.</summary>
+public record Health(bool Alive, int Delay);
+public record Cpu(bool Ok, double Router, double Xray);
+public record BalancerServer(string Tag, string? Name);
 public record Counter(long Up, long Down, long UpRate, long DownRate);
 
 public record ServerList(List<Server> Servers, string? SelectedId);
@@ -24,7 +29,8 @@ public record Sample(long T, long Down, long Up);
 public record LogList(List<LogLine>? Lines);
 public record LogLine(long N, long T, string Text);
 
-public record SystemInfo(string Version, string XrayVersion, Dictionary<string, GeoFile>? Geo, List<GeoBrought>? GeoBrought);
+public record SystemInfo(string Version, string XrayVersion, Dictionary<string, GeoFile>? Geo, List<GeoBrought>? GeoBrought,
+    string? LanIface, string? ContainerIp);
 public record GeoFile(long Size, long Modified);
 /// <summary>A geo file that servers bring themselves; no size: not downloaded yet.</summary>
 public record GeoBrought(string File, string Host, List<string>? From, long Size, long Modified);
@@ -37,6 +43,9 @@ public record ServerConfig(string Kind, string? Name, System.Text.Json.JsonEleme
 public record AddResult(int Added, string? Error);
 public record ErrorAnswer(string? Error);
 
+public record Me(string? Version);
+public record LoginBody(string Username, string Password);
+public record PasswordBody(string Username, string Current, string Password);
 public record EnabledBody(bool Enabled);
 public record IdsBody(List<string> Ids);
 public record ImportBody(string Text, string Name);
@@ -52,6 +61,9 @@ public record SubscriptionBody(string Name, string Url, string UserAgent, bool A
 [JsonSerializable(typeof(SystemInfo))]
 [JsonSerializable(typeof(AddResult))]
 [JsonSerializable(typeof(ErrorAnswer))]
+[JsonSerializable(typeof(Me))]
+[JsonSerializable(typeof(LoginBody))]
+[JsonSerializable(typeof(PasswordBody))]
 [JsonSerializable(typeof(EnabledBody))]
 [JsonSerializable(typeof(IdsBody))]
 [JsonSerializable(typeof(ImportBody))]

@@ -16,8 +16,16 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
   `xray.Desktop` is nil on a router. The app and the routers are independent. Ideas: `docs/windows-app-ideas.md`.
 - `windows/`: its window and tray, `w-vpn.exe` (C#, Avalonia, no web page inside). It runs without administrator
   rights and talks to the same HTTP API over the pipe `\\.\pipe\w-vpn`, without a login.
+  On a PC there is no web page, no login and no open port. `MainWindow` is the title bar and `Blend` (theme, language),
+  `MainView` the rest; the look and motion are the web's, number for number:
+  `Controls/{Backdrop,Glass,Lens,PowerRing,Moving,Charts}.cs` and `Views/Motion.axaml` follow `ArrowField.svelte`, `style.css`, `lens.js`,
+  `motion.js`, `SpeedChart.svelte`, `BalancerHealth.svelte`. While the window is resized, painted pictures are stretched (`Motion.Calm`).
+  The arrows fly while the window is visible and Windows allows animations; without a graphics card it draws in memory (`Core/Graphics.cs`).
+  It also manages routers: `Hub` holds a `Shell` (poll, pages, dialogs) for this PC and one for each router; the views are
+  the same. `Core/Routers.cs` is the way to a router: http and RFC 1918 addresses only, checked where it connects;
+  the password is kept encrypted by Windows (DPAPI) in `window.json`. `shots/RouterChecks.cs` tests it with every `shots.sh`.
 - `web/src`: `pages`, `components`, `lib` (`status.svelte.js` is the one status poll of the app).
-  It looks and works like the Windows window: change both. Every text is a pair where it is used, `tr('Save', 'Сохранить')`.
+  Only for routers. It looks and works like the Windows window: change both. Every text is a pair where it is used, `tr('Save', 'Сохранить')`.
   Switches save at once, typed fields wait for Save; both send only what changed (`lib/settings.js`).
 
 ## Rules that are easy to break

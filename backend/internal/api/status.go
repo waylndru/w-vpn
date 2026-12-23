@@ -119,7 +119,6 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"version":     s.Version,
-		"desktop":     xray.Desktop != nil,
 		"xrayVersion": s.env.Version(),
 		"lanIface":    s.net.LanIface,
 		"containerIp": s.net.ContainerIP(),

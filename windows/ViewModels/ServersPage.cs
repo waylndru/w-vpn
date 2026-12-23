@@ -18,7 +18,27 @@ public sealed partial class GroupRow(ServersPage page, string id) : Row
     [ObservableProperty] bool testing;
     [ObservableProperty] bool updating;
     public bool IsSubscription => id != "";
-    partial void OnClosedChanged(bool value) => page.Arrange();
+    [ObservableProperty] string usage = "", until = "", updated = "", announce = "", problem = "";
+    [ObservableProperty] bool ended;
+    public bool HasProblem => Problem != "";
+    partial void OnProblemChanged(string value) => OnPropertyChanged(nameof(HasProblem));
+
+    public void Take(Subscription? s)
+    {
+        if (s == null) return;
+        Usage = s.Total > 0 ? $"{Format.Bytes(s.Upload + s.Download)} / {Format.Bytes(s.Total)}" : "";
+        Ended = s.Expire != 0 && s.Expire < DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        Until = s.Expire == 0 ? "" : (Ended ? L.T("ended ", "закончилась ") : L.T("until ", "до ")) + Format.Date(s.Expire);
+        Problem = s.LastError ?? "";
+        Updated = HasProblem ? "" : Format.Ago(s.LastUpdate);
+        Announce = s.Announce ?? "";
+    }
+
+    /// <summary>While it opens or closes: how far it is open, and how many of its rows take part.</summary>
+    public double Open { get; set; } = 1;
+    public int Moving { get; set; }
+    public int Turn { get; set; }
+    partial void OnClosedChanged(bool value) => page.Fold(this);
     [RelayCommand] void Fold() => Closed = !Closed;
     [RelayCommand] Task Test() => page.Test(page.Of(id));
     [RelayCommand] Task Update() => page.Update(this);
@@ -36,6 +56,9 @@ public sealed partial class ServerRow(ServersPage page, string id) : Row
     [ObservableProperty] bool testing;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DelayText), nameof(Good), nameof(Fair), nameof(Bad))] int delay;
     [ObservableProperty] IReadOnlyList<int> history = [];
+
+    /// <summary>The height the row may take: less than its own while its group opens or closes.</summary>
+    [ObservableProperty] double room = double.PositiveInfinity;
 
     public string DelayText => Delay switch { 0 => "—", < 0 => L.T("no answer", "нет ответа"), _ => $"{Delay} {L.T("ms", "мс")}" };
     public bool Good => Delay is > 0 and < 300;
@@ -64,12 +87,14 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
     /// <summary>What the list shows; changed in place, so it neither flickers nor loses its scroll position.</summary>
     public ObservableCollection<Row> Rows { get; } = [];
     [ObservableProperty] string search = "";
+    [ObservableProperty] string selectedId = "";
     [ObservableProperty] bool isEmpty;
     [ObservableProperty] bool nothingFound;
 
     List<ServerRow> all = [];
     readonly Dictionary<string, GroupRow> groups = [];
     List<(string Id, string Name)> order = [];
+    Dictionary<string, Subscription> subs = [];
 
     partial void OnSearchChanged(string value) => Arrange();
 
@@ -85,6 +110,8 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
     }
 
     bool loading;
+    /// <summary>False until the first list is here: an empty block would be a strip of glass.</summary>
+    [ObservableProperty] bool loaded;
 
     public async Task Load()
     {
@@ -102,9 +129,11 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
                 return row;
             });
             order = subs.Subscriptions.ConvertAll(s => (s.Id, s.Name != "" ? s.Name : new Uri(s.Url).Host));
+            this.subs = subs.Subscriptions.ToDictionary(s => s.Id);
             order.Add(("", L.T("Added by hand", "Добавлены вручную")));
             Mark(list.SelectedId, shell.IsOn);
             Arrange();
+            Loaded = true;
         }
         finally { loading = false; }
     }
@@ -116,6 +145,49 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
             s.IsSelected = s.Id == selected;
             s.IsLive = s.IsSelected && live;
         }
+        SelectedId = selected ?? "";
+    }
+
+    /// <summary>The view's clock: calls back with the time gone in ms until it gets false. Without one nothing moves.</summary>
+    public Action<Func<double, bool>>? Clock { get; set; }
+    /// <summary>Eases a part of the way, 0 to 1.</summary>
+    public Func<double, double> Ease { get; set; } = t => t;
+    /// <summary>How high a row is on the screen.</summary>
+    public Func<double> RowHeight { get; set; } = () => 54;
+
+    // the rows below the edge of the group are cut off, as if a curtain went over the list; those far below take no part
+    internal void Fold(GroupRow g)
+    {
+        var turn = ++g.Turn;
+        var rows = Of(g.Id).Take(24).ToList();
+        if (Clock == null || Search.Trim() != "" || rows.Count == 0) { g.Moving = 0; g.Open = g.Closed ? 0 : 1; Rest(rows); return; }
+        var row = RowHeight();
+        var (from, to) = (g.Open, g.Closed ? 0.0 : 1.0);
+        g.Moving = rows.Count;
+        var time = Math.Max(1, 320 * Math.Abs(to - from)); // turned back halfway, it has only half the way
+        void Step(double open)
+        {
+            g.Open = open;
+            var edge = open * rows.Count * row;
+            for (var i = 0; i < rows.Count; i++) rows[i].Room = Math.Clamp(edge - i * row, 0, row);
+        }
+        Step(from);
+        Arrange();
+        Clock(t =>
+        {
+            if (turn != g.Turn) return false;
+            Step(from + (to - from) * Ease(Math.Min(1, t / time)));
+            if (t < time) return true;
+            g.Moving = 0;
+            Rest(rows);
+            return false;
+        });
+    }
+
+    void Rest(List<ServerRow> rows)
+    {
+        Arrange(); // first: closed rows leave before they get their height back
+        foreach (var r in rows) r.Room = double.PositiveInfinity;
     }
 
     public List<ServerRow> Of(string group) => all.FindAll(s => s.SubId == group);
@@ -132,7 +204,9 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
             if (!groups.TryGetValue(id, out var g)) groups[id] = g = new GroupRow(this, id);
             (g.Name, g.Count, g.Testing) = (name, mine.Count, mine.Any(s => s.Testing));
             want.Add(g);
-            if (!g.Closed || q != "") want.AddRange(shown);
+            g.Take(subs.GetValueOrDefault(id));
+            if (g.Moving > 0 && q == "") want.AddRange(shown.Take(g.Moving));
+            else if (!g.Closed || q != "") want.AddRange(shown);
         }
         for (var i = 0; i < want.Count; i++)
         {

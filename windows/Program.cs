@@ -87,7 +87,12 @@ public static class Program
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    public static AppBuilder App() => AppBuilder.Configure<App>().UsePlatformDetect().With(new FontManagerOptions
+    public static AppBuilder App() => AppBuilder.Configure<App>().UsePlatformDetect().With(new Win32PlatformOptions
+    {
+        RenderingMode = OperatingSystem.IsWindows() && !Graphics.HasCard ? [Win32RenderingMode.Software] : [Win32RenderingMode.AngleEgl, Win32RenderingMode.Software],
+        // the others let the frame of a window run ahead of its content while it is resized
+        CompositionMode = [Win32CompositionMode.RedirectionSurface],
+    }).With(new FontManagerOptions
     {
         DefaultFamilyName = "avares://w-vpn/Assets/Fonts#Onest",
         // Windows' emoji font has no flags, and server names are full of them

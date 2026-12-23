@@ -13,7 +13,7 @@ public class NoServiceException(Exception inner) : Exception(inner.Message, inne
 /// <summary>The service said no; the message is its own.</summary>
 public class ApiException(string message) : Exception(message);
 
-/// <summary>The service's HTTP API over its named pipe.</summary>
+/// <summary>The HTTP API: of the service over its named pipe, or of a router (RouterLink).</summary>
 public sealed class Api
 {
     readonly HttpClient http;
@@ -40,9 +40,9 @@ public sealed class Api
     })
     { }
 
-    public Api(HttpMessageHandler handler) =>
+    public Api(HttpMessageHandler handler, string root = "http://w-vpn") =>
         // adding a subscription and changing a server may take long; the service has its own limits
-        http = new HttpClient(handler) { BaseAddress = new Uri("http://w-vpn/api/"), Timeout = Timeout.InfiniteTimeSpan };
+        http = new HttpClient(handler) { BaseAddress = new Uri(root + "/api/"), Timeout = Timeout.InfiniteTimeSpan };
 
     public Task<T> Get<T>(string path, JsonTypeInfo<T> type) => Send(HttpMethod.Get, path, null, type);
 

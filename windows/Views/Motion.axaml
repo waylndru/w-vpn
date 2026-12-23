@@ -1,0 +1,93 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:WVpn.Controls">
+  <!-- The motion of the web interface (style.css: 120 ms press and hover, 220 fades and pages, 320 opening, 420 the lens and connecting).
+       Only motion here: App takes this file out when Windows has animations off. What needs code is in Controls.
+       A keyframe animation of a transform takes RenderTransform from every control of its type, of any class: no style can turn those. -->
+  <Style Selector="Button /template/ ContentPresenter">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.15" /><BrushTransition Property="BorderBrush" Duration="0:0:0.15" /><BrushTransition Property="Foreground" Duration="0:0:0.15" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Button">
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.15" /><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" Easing="0.2,0.8,0.2,1" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Button:pressed"><Setter Property="RenderTransform" Value="scale(0.97)" /></Style>
+  <Style Selector="Button.power:pressed"><Setter Property="RenderTransform" Value="scale(0.95)" /></Style>
+  <Style Selector="Button.nav:pressed, Button.server:pressed"><Setter Property="RenderTransform" Value="scale(1)" /></Style>
+  <Style Selector="Button.power /template/ ContentPresenter">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.3" /><BrushTransition Property="Foreground" Duration="0:0:0.3" /><BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.3" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Button.nav /template/ ContentPresenter">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Foreground" Duration="0:0:0.22" Easing="0.2,0.8,0.2,1" /></Transitions></Setter>
+  </Style>
+  <Style Selector="c|Glass.hero">
+    <Setter Property="Transitions"><Transitions><DoubleTransition Property="Glow" Duration="0:0:0.42" Easing="0.2,0.8,0.2,1" /></Transitions></Setter>
+  </Style>
+  <Style Selector="RadioButton.seg /template/ Border#Seg">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.15" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Decorator.fold">
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    <Setter Property="Transitions"><Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.32" Easing="0.2,0.8,0.2,1" /></Transitions></Setter>
+  </Style>
+  <Style Selector="Decorator.fold.closed"><Setter Property="RenderTransform" Value="rotate(-90deg)" /></Style>
+  <Style Selector="Border.node">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.22" Easing="0.2,0.8,0.2,1" /><DoubleTransition Property="Opacity" Duration="0:0:0.22" /></Transitions></Setter>
+  </Style>
+  <Style Selector="ToggleSwitch /template/ Border#Track">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.12" Easing="0.2,0.8,0.2,1" /><BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="0.2,0.8,0.2,1" /></Transitions></Setter>
+  </Style>
+  <Style Selector="ToggleSwitch /template/ Border#Knob">
+    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.22" Easing="0.2,0.8,0.2,1" /><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="0.2,0.8,0.2,1" /></Transitions></Setter>
+  </Style>
+  <Style Selector=":is(Control).appear[IsVisible=True]">
+    <Style.Animations><Animation Duration="0:0:0.22" Easing="0.2,0.8,0.2,1">
+      <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+      <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+    </Animation></Style.Animations>
+  </Style>
+  <Style Selector="c|Glass.modal">
+    <Style.Animations><Animation Duration="0:0:0.12" Easing="0.2,0.8,0.2,1">
+      <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0.98" /><Setter Property="ScaleTransform.ScaleY" Value="0.98" /></KeyFrame>
+      <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+    </Animation></Style.Animations>
+  </Style>
+  <Style Selector="MenuFlyoutPresenter">
+    <Style.Animations><Animation Duration="0:0:0.22" Easing="0.34,1.3,0.64,1">
+      <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="ScaleTransform.ScaleX" Value="0.92" /><Setter Property="ScaleTransform.ScaleY" Value="0.92" /></KeyFrame>
+      <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+    </Animation></Style.Animations>
+  </Style>
+  <Style Selector="MenuFlyoutPresenter"><Setter Property="RenderTransformOrigin" Value="100%,0%" /></Style>
+  <Style Selector="c|Glass.toast">
+    <Style.Animations><Animation Duration="0:0:0.42" Easing="0.34,1.3,0.64,1">
+      <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="14" /></KeyFrame>
+      <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+    </Animation></Style.Animations>
+  </Style>
+  <Style Selector="c|Glass.toast.leaving">
+    <Style.Animations><Animation Duration="0:0:0.22" Easing="0.2,0.8,0.2,1" FillMode="Forward">
+      <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+      <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0" /></KeyFrame>
+    </Animation></Style.Animations>
+  </Style>
+  <!-- one ring of light when a server begins to work -->
+  <Style Selector="Button.server Border.dot.ping.live">
+    <Style.Animations><Animation Duration="0:0:0.9" Easing="0.2,0.8,0.2,1">
+      <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.7" /><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      <KeyFrame Cue="100%"><Setter Property="Opacity" Value="0" /><Setter Property="ScaleTransform.ScaleX" Value="3.2" /><Setter Property="ScaleTransform.ScaleY" Value="3.2" /></KeyFrame>
+    </Animation></Style.Animations>
+  </Style>
+  <!-- these repeat, while there is something to wait for -->
+  <Style Selector="Panel.spin">
+    <Style.Animations><Animation Duration="0:0:0.9" IterationCount="Infinite">
+      <KeyFrame Cue="0%"><Setter Property="RotateTransform.Angle" Value="0" /></KeyFrame>
+      <KeyFrame Cue="100%"><Setter Property="RotateTransform.Angle" Value="360" /></KeyFrame>
+    </Animation></Style.Animations>
+  </Style>
+  <Style Selector="Panel.beat">
+    <Style.Animations><Animation Duration="0:0:1.0" IterationCount="Infinite">
+      <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+      <KeyFrame Cue="30%" KeySpline="0.2,0.8,0.2,1"><Setter Property="ScaleTransform.ScaleX" Value="1.22" /><Setter Property="ScaleTransform.ScaleY" Value="1.22" /></KeyFrame>
+      <KeyFrame Cue="100%" KeySpline="0.2,0.8,0.2,1"><Setter Property="ScaleTransform.ScaleX" Value="1" /><Setter Property="ScaleTransform.ScaleY" Value="1" /></KeyFrame>
+    </Animation></Style.Animations>
+  </Style>
+</Styles>

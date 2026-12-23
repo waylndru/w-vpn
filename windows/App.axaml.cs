@@ -14,12 +14,27 @@ namespace WVpn;
 public partial class App : Application
 {
     IClassicDesktopStyleApplicationLifetime? life;
-    Shell shell = null!;
+    Hub hub = null!;
+    Shell shell = null!; // this PC: the tray is about it only
     MainWindow? window;
     TrayIcon? tray;
     bool handing;
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    IStyle motion = null!;
+
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        motion = Styles[^1]; // Motion.axaml
+        Move();
+    }
+
+    /// <summary>"Animation effects" in Windows may be switched at any time.</summary>
+    void Move()
+    {
+        if (Controls.Motion.Allowed == Styles.Contains(motion)) return;
+        if (!Styles.Remove(motion)) Styles.Add(motion);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -29,25 +44,24 @@ public partial class App : Application
             l.ShutdownMode = ShutdownMode.OnExplicitShutdown; // closing the window leaves the tray icon
             var prefs = Prefs.Load();
             Look(prefs);
-            shell = new Shell(new Api(), prefs) { HandOver = HandOver };
-            shell.Settings.LookChanged = () =>
+            hub = new Hub(new Api(), prefs);
+            shell = hub.Pc;
+            shell.HandOver = HandOver;
+            hub.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Hub.Current) && window != null) window.DataContext = hub.Current; };
+            // later: the choice comes from a list of the very view that may be replaced
+            shell.Settings.LookChanged = texts => Dispatcher.UIThread.Post(() =>
             {
-                Look(prefs);
-                // the texts are fixed when a window is made
-                Dispatcher.UIThread.Post(() =>
-                {
-                    var old = window;
-                    window = null;
-                    Show(old);
-                    if (old != null) { old.Closing -= Hide; old.Close(); }
-                    MakeTray();
-                });
-            };
+                if (window != null) window.Blend(() => Look(prefs), texts);
+                else Look(prefs);
+                if (!texts) return;
+                MakeTray();
+                if (hub.Current.HasService) _ = hub.Current.Reload();
+            });
             shell.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Shell.State) or nameof(Shell.ServerName)) ShowTray(); };
             MakeTray();
-            Program.Asked += () => Dispatcher.UIThread.Post(() => Show());
+            Program.Asked += () => Dispatcher.UIThread.Post(Show);
             Program.MustQuit += () => Dispatcher.UIThread.Post(Quit);
-            shell.Start();
+            hub.Start();
             DispatcherTimer.RunOnce(() => Task.Run(Program.LoadAll), TimeSpan.FromSeconds(2));
             if (!(l.Args ?? []).Contains("--tray")) Show();
         }
@@ -60,28 +74,24 @@ public partial class App : Application
         RequestedThemeVariant = p.Theme switch { "dark" => ThemeVariant.Dark, "light" => ThemeVariant.Light, _ => ThemeVariant.Default };
     }
 
-    void Show(MainWindow? like = null)
+    void Show()
     {
         if (window == null)
         {
-            window = new MainWindow { DataContext = shell };
+            window = new MainWindow { DataContext = hub.Current };
             window.Closing += Hide;
+            window.Activated += (_, _) => Move();
             window.PropertyChanged += (s, e) =>
             {
                 if (e.Property == Window.WindowStateProperty || e.Property == Visual.IsVisibleProperty)
-                    shell.Visible = s == window && window is { IsVisible: true } w && w.WindowState != WindowState.Minimized;
+                    hub.Visible = s == window && window is { IsVisible: true } w && w.WindowState != WindowState.Minimized;
             };
-            if (like != null)
-            {
-                window.WindowStartupLocation = WindowStartupLocation.Manual;
-                (window.Position, window.Width, window.Height) = (like.Position, like.Width, like.Height);
-            }
         }
         window.Show();
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Activate();
-        if (shell.HasService) _ = shell.Reload();
-        _ = shell.Poll();
+        if (hub.Current.HasService) _ = hub.Current.Reload();
+        foreach (var d in hub.Devices) _ = d.Poll();
     }
 
     void Hide(object? sender, WindowClosingEventArgs e)
@@ -89,8 +99,8 @@ public partial class App : Application
         if (e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown) return;
         // a closed window is let go, with its pictures and lists: in the tray the app stays small
         if (ReferenceEquals(sender, window)) window = null;
-        shell.Visible = false;
-        shell.Dialog = null;
+        hub.Visible = false;
+        hub.Current.Dialog = null;
         Dispatcher.UIThread.Post(() => GC.Collect(2, GCCollectionMode.Aggressive), DispatcherPriority.Background);
     }
 
@@ -120,7 +130,7 @@ public partial class App : Application
             i.Click += (_, _) => run();
             menu.Items.Add(i);
         }
-        Add(L.Open, () => Show());
+        Add(L.Open, Show);
         if (shell.HasService) Add(shell.ToggleText, () => shell.ToggleCommand.Execute(null));
         menu.Items.Add(new NativeMenuItemSeparator());
         if (shell.IsWanted)

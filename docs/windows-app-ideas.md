@@ -33,6 +33,14 @@ Panels send routing profiles as links made for one app: `happ://routing/onadd/{b
   `LastUpdated` (a newer date means: download the geo files again).
 - For a JSON subscription Happ takes only the geo files from the profile, not its rules.
 
+## Routers outside the local network (HTTPS)
+
+The app takes only http and only addresses of RFC 1918. HTTPS comes later.
+
+- The container has no certificate of its own. On a home router only a DNS challenge would work to get one.
+- The other way is a reverse proxy with a certificate in front of it; then the app only has to accept `https://`.
+- Before that the sign-in needs a limit on tries: now a wrong password only costs a pause of 0.7 seconds.
+
 ## Not tested yet
 
 Put off for now; to check before a public release.

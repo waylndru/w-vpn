@@ -6,7 +6,7 @@
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="Text" Color="#eef3fa" />
-          <SolidColorBrush x:Key="Muted" Color="#9dadc4" />
+          <SolidColorBrush x:Key="Muted" Color="#98a8bf" />
           <SolidColorBrush x:Key="Accent" Color="#4aa3ea" />
           <SolidColorBrush x:Key="OnAccent" Color="#041631" />
           <SolidColorBrush x:Key="Good" Color="#5ee39a" />
@@ -18,10 +18,17 @@
           <SolidColorBrush x:Key="Raised" Color="#14ffffff" />
           <SolidColorBrush x:Key="RaisedMore" Color="#22ffffff" />
           <SolidColorBrush x:Key="Veil" Color="#99020610" />
+          <SolidColorBrush x:Key="Card" Color="#03ffffff" />
+          <SolidColorBrush x:Key="Track" Color="#29ffffff" />
+          <SolidColorBrush x:Key="Menu" Color="#f7121a21" />
+          <RadialGradientBrush x:Key="Bead" Center="50%,30%" GradientOrigin="50%,30%" RadiusX="86%" RadiusY="86%"><GradientStop Color="#29ffffff" Offset="0" /><GradientStop Color="#1affffff" Offset="0.55" /><GradientStop Color="#0affffff" Offset="1" /></RadialGradientBrush>
+          <RadialGradientBrush x:Key="BeadLit" Center="50%,25%" GradientOrigin="50%,25%" RadiusX="90.1%" RadiusY="90.1%"><GradientStop Color="#8cc6f3" Offset="0" /><GradientStop Color="#4aa3ea" Offset="0.55" /><GradientStop Color="#1f5fae" Offset="1" /></RadialGradientBrush>
+          <BoxShadows x:Key="BeadEdge">inset 0 1 0 0 #59ffffff, inset 0 -8 18 0 #40000000, 0 0 0 0 #004aa3ea, 0 10 30 -12 #000000</BoxShadows>
+          <BoxShadows x:Key="BeadLitEdge">inset 0 2 0 0 #a6ffffff, inset 0 -10 20 0 #730a285a, 0 0 0 6 #1f4aa3ea, 0 0 40 -6 #4aa3ea</BoxShadows>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="Text" Color="#0c1a2e" />
-          <SolidColorBrush x:Key="Muted" Color="#52647c" />
+          <SolidColorBrush x:Key="Muted" Color="#586a82" />
           <SolidColorBrush x:Key="Accent" Color="#1f6fd1" />
           <SolidColorBrush x:Key="OnAccent" Color="#ffffff" />
           <SolidColorBrush x:Key="Good" Color="#128040" />
@@ -29,10 +36,17 @@
           <SolidColorBrush x:Key="Bad" Color="#c93030" />
           <SolidColorBrush x:Key="Up" Color="#7b5ce0" />
           <SolidColorBrush x:Key="Line" Color="#1a102a54" />
-          <SolidColorBrush x:Key="Well" Color="#12102a54" />
+          <SolidColorBrush x:Key="Well" Color="#0d102a54" />
           <SolidColorBrush x:Key="Raised" Color="#a6ffffff" />
           <SolidColorBrush x:Key="RaisedMore" Color="#e6ffffff" />
           <SolidColorBrush x:Key="Veil" Color="#59101e36" />
+          <SolidColorBrush x:Key="Card" Color="#29ffffff" />
+          <SolidColorBrush x:Key="Track" Color="#1f102a54" />
+          <SolidColorBrush x:Key="Menu" Color="#fafbfdff" />
+          <RadialGradientBrush x:Key="Bead" Center="50%,30%" GradientOrigin="50%,30%" RadiusX="86%" RadiusY="86%"><GradientStop Color="#f2ffffff" Offset="0" /><GradientStop Color="#bcffffff" Offset="0.55" /><GradientStop Color="#8cffffff" Offset="1" /></RadialGradientBrush>
+          <RadialGradientBrush x:Key="BeadLit" Center="50%,28%" GradientOrigin="50%,28%" RadiusX="87.7%" RadiusY="87.7%"><GradientStop Color="#9fd0f7" Offset="0" /><GradientStop Color="#4aa3ea" Offset="0.55" /><GradientStop Color="#1f5fae" Offset="1" /></RadialGradientBrush>
+          <BoxShadows x:Key="BeadEdge">inset 0 1 0 0 #ffffff, inset 0 -8 18 0 #14102a54, 0 0 0 0.5 #1f102a54, 0 10 28 -12 #66102a54</BoxShadows>
+          <BoxShadows x:Key="BeadLitEdge">inset 0 2 0 0 #b3ffffff, inset 0 -10 20 0 #590a285a, 0 0 0 6 #2e4aa3ea, 0 0 40 -6 #4aa3ea</BoxShadows>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
       <!-- stroke icons on a 24 px grid, the same as in the web interface -->
@@ -42,12 +56,14 @@
       <StreamGeometry x:Key="IconRoutes">M4 12h5l4-6h7M9 12l4 6h7M17 3l3 3-3 3M17 15l3 3-3 3</StreamGeometry>
       <StreamGeometry x:Key="IconLogs">M5 4h14v16H5zM8 8h8M8 12h8M8 16h5</StreamGeometry>
       <StreamGeometry x:Key="IconSettings">M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0.01 0zM9 14.8a2.2 2.2 0 1 0 0.01 0z</StreamGeometry>
+      <StreamGeometry x:Key="IconSystem">M3 5h18v11H3zM8 20h8M12 16v4</StreamGeometry>
       <StreamGeometry x:Key="IconChevron">M6 9l6 6 6-6</StreamGeometry>
       <StreamGeometry x:Key="IconMore">M5 12h.01M12 12h.01M19 12h.01</StreamGeometry>
       <StreamGeometry x:Key="IconDown">M12 5v14M6 13l6 6 6-6</StreamGeometry>
       <StreamGeometry x:Key="IconUp">M12 19V5M6 11l6-6 6 6</StreamGeometry>
       <StreamGeometry x:Key="IconPlus">M12 5v14M5 12h14</StreamGeometry>
       <StreamGeometry x:Key="IconRefresh">M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5</StreamGeometry>
+      <StreamGeometry x:Key="IconAlert">M12 3l9.5 16.5h-19zM12 10v4M12 17h.01</StreamGeometry>
       <StreamGeometry x:Key="IconPulse">M3 12h4l2.5-6 5 12 2.5-6h4</StreamGeometry>
       <StreamGeometry x:Key="IconShield">M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6zM12 9v4M12 16h.01</StreamGeometry>
     </ResourceDictionary>
@@ -60,5 +76,6 @@
       </FluentTheme.Palettes>
     </FluentTheme>
     <StyleInclude Source="avares://w-vpn/Views/Styles.axaml" />
+    <StyleInclude Source="avares://w-vpn/Views/Motion.axaml" />
   </Application.Styles>
 </Application>

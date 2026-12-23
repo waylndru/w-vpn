@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using WVpn.Core;
 using WVpn.ViewModels;
 using WVpn.Views;
@@ -22,48 +23,168 @@ public static class Program
     {
         var dir = args[0];
         Directory.CreateDirectory(dir);
+        // the same curves as web/src/lib/motion.js: ease and spring at a few points
+        double[] At = [0.1, 0.25, 0.5, 0.6, 0.75, 0.9];
+        foreach (var (curve, want) in new[] { (Controls.Motion.Ease, new[] { 0.3967, 0.7673, 0.9461, 0.9713, 0.9911, 0.9988 }), (Controls.Motion.Spring, new[] { 0.3412, 0.7065, 0.9914, 1.0241, 1.0256, 1.0064 }) })
+            for (var i = 0; i < want.Length; i++)
+                if (Math.Abs(curve.Ease(At[i]) - want[i]) > 0.01) throw new Exception($"curve at {At[i]}: {curve.Ease(At[i])}, not {want[i]}");
+        // shots.sh on off: only these pages; film <page>: how it moves, frame by frame
+        var only = args.Skip(1).ToArray();
+        if (only.Length == 0) RouterChecks.All();
         WVpn.Program.App().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         foreach (var (theme, lang) in new[] { ("dark", "ru"), ("light", "en") })
         {
             Application.Current!.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
             L.Use(lang);
-            void Shot(string name, Fake fake, Page page = Page.Servers, Action<Shell>? then = null, int w = 980, int h = 700)
+            Window? shown = null;
+            void Shot(string name, Fake fake, Page page = Page.Servers, Action<Shell>? then = null, int w = 980, int h = 700, int device = 0)
             {
-                var shell = new Shell(new Api(fake), new Prefs { Theme = theme, Language = lang });
+                if (only.Length > 0 && !only.Contains(name)) return;
+                var prefs = new Prefs { Theme = theme, Language = lang, Routers = [Home(), new() { Id = "2", Name = "Дача, второй этаж у окна", Address = "http://192.168.7.2:8080", User = "admin" }] };
+                var hub = new Hub(new Api(fake), prefs, r => new RouterLink(r.Address, r.User, "secret1", "", r.Id == "2" ? new Dead() : fake));
+                var shell = hub.Devices[device];
+                foreach (var d in hub.Devices) Run(d.Poll());
+                hub.Visible = true;
+                hub.Open(shell);
                 var window = new MainWindow { DataContext = shell, Width = w, Height = h };
-                shell.Visible = true;
+                hub.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Hub.Current)) window.DataContext = hub.Current; };
+                shown = window;
                 window.Show();
                 Run(shell.Poll());
                 shell.Page = page;
                 Settle();
                 then?.Invoke(shell);
                 Settle();
+                if (only.Length > 0) Time($"{name}-{theme}", window);
                 window.CaptureRenderedFrame()!.Save(Path.Combine(dir, $"{name}-{theme}.png"), new PngBitmapEncoderOptions());
                 window.Close();
             }
             Shot("on", new Fake());
-            Shot("off", new Fake { On = false }, w: 760, h: 520);
+            Shot("balancer", new Fake { Balancer = true });
+            Shot("moves", new Fake(), then: s => Moves(s, shown!, theme, dir));
+            Shot("folded", new Fake(), then: s => Fold(s, shown!));
+            Shot("off", new Fake { On = false }, w: 760, h: 560);
             Shot("blocked", new Fake { Up = false, Error = "xray: exit status 23" });
             Shot("empty", new Fake { On = false, Empty = true });
             Shot("subs", new Fake(), Page.Subscriptions);
             Shot("routes", new Fake(), Page.Routes);
             Shot("routes-own", new Fake(), Page.Routes, s => s.Routes.Choice = 3);
-            Shot("json", new Fake(), then: s => Run(((ServerRow)s.Servers.Rows[1]).ConfigCommand.ExecuteAsync(null)), w: 760, h: 520);
+            Shot("json", new Fake(), then: s => Run(((ServerRow)s.Servers.Rows[1]).ConfigCommand.ExecuteAsync(null)), w: 760, h: 560);
             Shot("logs", new Fake(), Page.Logs, s => Run(s.Logs.Load()));
             Shot("settings", new Fake(), Page.Settings, h: 1950);
+            Shot("system", new Fake(), Page.System);
+            Shot("system-noservice", new Fake(), Page.System, s => s.State = VpnState.NoService);
+            Shot("router-to-system", new Fake(), then: s => s.Hub.OpenSystemCommand.Execute(null), device: 1);
+            Shot("router", new Fake(), device: 1);
+            Shot("router-dead", new Fake(), device: 2);
+            Shot("router-settings", new Fake(), Page.Settings, h: 2350, device: 1);
+            Shot("router-add", new Fake(), then: s => s.Hub.AddCommand.Execute(null));
+            Shot("router-password", new Fake(), then: s => s.ChangePassword("На роутере до сих пор стандартный пароль, который знают все."), device: 1);
             Shot("add", new Fake(), then: s => s.Servers.AddCommand.Execute(null));
             Shot("delete", new Fake(), then: s => { ((ServerRow)s.Servers.Rows[2]).DeleteCommand.Execute(null); s.Say("Ссылка скопирована"); s.Say("Germany: timeout", true); });
         }
+    }
+
+    /// <summary>Pictures along the way: another device, a group that closes, a window that grows and shrinks.</summary>
+    static void Moves(Shell s, Window w, string theme, string dir)
+    {
+        void Film(string name, Action start, Action<int>? each = null)
+        {
+            start();
+            for (var i = 0; i < 6; i++)
+            {
+                each?.Invoke(i);
+                Pump(45);
+                w.CaptureRenderedFrame()!.Save(Path.Combine(dir, $"moves-{name}{i}-{theme}.png"), new PngBitmapEncoderOptions());
+            }
+            Settle();
+        }
+        Control Block() => w.GetVisualDescendants().OfType<Control>().Last(c => c.Name == "Block");
+        void Glides(int to)
+        {
+            var lens = w.GetVisualDescendants().OfType<WVpn.Controls.Lens>().First(l => l.Item == "device");
+            var seen = new List<double> { lens.Now!.Value.Y };
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            s.Hub.Open(s.Hub.Devices[to]);
+            var opened = clock.ElapsedMilliseconds;
+            while (clock.ElapsedMilliseconds < 900)
+            {
+                Pump(8);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                if (lens.Now is { } now && now.Y != seen[^1]) seen.Add(now.Y);
+            }
+            Console.WriteLine($"device {to}, {theme}: opened in {opened} ms; lens {string.Join(' ', seen.Select(y => y.ToString("0")))}");
+            if (seen.Count < 5) throw new Exception("the lens of the devices does not glide");
+        }
+        Glides(1);
+        Glides(2);
+        Glides(0);
+        var page = s.Servers;
+        foreach (var g in page.Rows.OfType<GroupRow>().Skip(1).ToList()) g.Closed = true;
+        Settle();
+        var before = Block().Bounds.Height;
+        Film("fold", () => ((GroupRow)page.Rows[0]).Closed = true);
+        if (Block().Bounds.Height > before - 200) throw new Exception($"the list closes in a block that stays: {before} -> {Block().Bounds.Height}");
+        Film("size", () => { }, i => w.Width = 980 + (i < 3 ? i * 150 : (5 - i) * 150));
+    }
+
+    /// <summary>A group closes and opens again: on the way its rows are cut, at the end nothing of that is left.</summary>
+    static void Fold(Shell s, Window w)
+    {
+        var page = s.Servers;
+        var g = (GroupRow)page.Rows[0];
+        var rows = page.Of(g.Id);
+        g.Closed = true;
+        Pump(60);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Pump(60);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        if (!rows.Any(r => r.Room < 1) || g.Open is <= 0 or >= 1 || !page.Rows.Contains(rows[0])) throw new Exception($"a closing group: open {g.Open}, rooms {string.Join(' ', rows.Select(r => r.Room))}");
+        Settle();
+        if (rows.Any(page.Rows.Contains)) throw new Exception("a closed group still has rows");
+        g.Closed = false;
+        Settle();
+        if (!rows.All(page.Rows.Contains) || rows.Any(r => r.Room < 1000)) throw new Exception("an open group lacks rows");
+        g.Closed = true;
+        Settle();
+        foreach (var arrow in w.GetVisualDescendants().OfType<Avalonia.Controls.Decorator>().Where(v => v.Classes.Contains("fold")))
+            if (Math.Abs(arrow.RenderTransform!.Value.M12) > 0.9 != ((GroupRow)arrow.DataContext!).Closed) throw new Exception("the arrow of a group points the wrong way");
+    }
+
+    static Router Home() => new() { Id = "1", Name = "Дом", Address = "http://192.168.88.5:8080", User = "admin" };
+
+    /// <summary>What one frame costs without a graphics card, all of it and the backdrop alone.</summary>
+    static void Time(string name, Window w)
+    {
+        const int n = 15;
+        var all = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < n; i++)
+        {
+            Pump(32);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+        var ms = all.ElapsedMilliseconds / n - 32;
+        var moved = w.GetVisualDescendants().OfType<WVpn.Controls.Backdrop>().First().Blurred;
+        for (var i = 0; i < 4; i++) { Pump(20); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
+        if (moved == w.GetVisualDescendants().OfType<WVpn.Controls.Backdrop>().First().Blurred) Console.WriteLine($"{name}: THE ARROWS STAND STILL");
+        Console.WriteLine($"{name}: {ms} ms a frame, {w.Width}x{w.Height}");
     }
 
     static void Settle()
     {
         for (var i = 0; i < 25; i++)
         {
-            Dispatcher.UIThread.RunJobs();
+            Pump(20);
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(20);
         }
+    }
+
+    /// <summary>A real message loop for a while: animations wait for its timers.</summary>
+    static void Pump(int ms)
+    {
+        var f = new DispatcherFrame();
+        DispatcherTimer.RunOnce(() => f.Continue = false, TimeSpan.FromMilliseconds(ms));
+        Dispatcher.UIThread.PushFrame(f);
     }
 
     static void Run(Task t)
@@ -73,10 +194,15 @@ public static class Program
     }
 }
 
+sealed class Dead : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken ct) => throw new HttpRequestException("no route");
+}
+
 /// <summary>A service with made-up answers.</summary>
 sealed class Fake : HttpMessageHandler
 {
-    public bool On = true, Up = true, Empty;
+    public bool On = true, Up = true, Empty, Balancer;
     public string Error = "";
 
     static readonly long Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -87,7 +213,7 @@ sealed class Fake : HttpMessageHandler
         {
             "status" => Status(),
             "system" => $$"""
-                {"version":"0.6.0","xrayVersion":"26.11.9","geo":{"geoip.dat":{"size":18146200,"modified":{{Now / 1000 - 90000}} },"geosite.dat":{"size":95398983,"modified":{{Now / 1000 - 90000}} } },
+                {"lanIface":"eth0","containerIp":"192.168.88.5","version":"0.6.0","xrayVersion":"26.11.9","geo":{"geoip.dat":{"size":18146200,"modified":{{Now / 1000 - 90000}} },"geosite.dat":{"size":95398983,"modified":{{Now / 1000 - 90000}} } },
                 "geoBrought":[{"file":"geosite.dat","host":"example.com","from":["Мой провайдер"],"size":4100000,"modified":{{Now / 1000 - 5000}} },{"file":"extra.dat","host":"vpn.example.org","from":["vpn.example.org"],"size":0,"modified":0}]}
                 """,
             "core" => $$"""{"current":"v26.11.9","newest":"v26.12.22","updateAvailable":true,"versions":[{"version":"v26.12.22","published":{{Now / 1000}} },{"version":"v26.11.9","current":true,"local":true,"published":{{Now / 1000 - 3000000}} }]}""",
@@ -96,10 +222,12 @@ sealed class Fake : HttpMessageHandler
             "subscriptions" => Subs(),
             "traffic/history" => History(),
             "logs" => Logs(),
-            "settings" => """{"mode":"tun","killSwitch":true,"proxyPort":17881,"autoTest":true,"autoTestMinutes":10,"testUrl":"https://www.gstatic.com/generate_204","userAgent":"w-vpn/1.0","sendHwid":true,"hwid":"6f1c2f0e-0000-4000-8000-000000000000","geoipUrl":"https://example.com/geoip.dat","geositeUrl":"https://example.com/geosite.dat","linkDns":{"servers":["https://1.1.1.1/dns-query"],"queryStrategy":"UseIPv4"},"linkRouting":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","ip":["geoip:private"],"outboundTag":"direct"},{"type":"field","domain":["geosite:private"],"outboundTag":"direct"}]}}""",
+            "settings" => """{"dnsEnabled":true,"dnsPort":53,"proxyEnabled":true,"mtu":1500,"testTimeout":5,"logLevel":"warning","accessLog":false,"deviceModel":"MikroTik","deviceOs":"RouterOS","osVersion":"7","mode":"tun","killSwitch":true,"proxyPort":17881,"autoTest":true,"autoTestMinutes":10,"testUrl":"https://www.gstatic.com/generate_204","userAgent":"w-vpn/1.0","sendHwid":true,"hwid":"6f1c2f0e-0000-4000-8000-000000000000","geoipUrl":"https://example.com/geoip.dat","geositeUrl":"https://example.com/geosite.dat","linkDns":{"servers":["https://1.1.1.1/dns-query"],"queryStrategy":"UseIPv4"},"linkRouting":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","ip":["geoip:private"],"outboundTag":"direct"},{"type":"field","domain":["geosite:private"],"outboundTag":"direct"}]}}""",
             _ => "{}",
         };
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        if (q.RequestUri.AbsolutePath == "/api/login") answer.Headers.Add("Set-Cookie", "wvpn_session=x; Path=/");
+        return Task.FromResult(answer);
     }
 
     static readonly string[] Names = ["🇳🇱 Нидерланды", "🇩🇪 Германия · Франкфурт", "🇫🇮 Финляндия", "🇸🇪 Швеция", "🇺🇸 США · Нью-Йорк", "🇯🇵 Япония", "🇨🇦 Канада", "🇰🇿 Казахстан", "🇬🇧 Великобритания"];
@@ -118,7 +246,13 @@ sealed class Fake : HttpMessageHandler
     {
         ["version"] = "0.6.0", ["enabled"] = On, ["guarded"] = On, ["selected"] = Empty ? null : Server(0),
         ["xray"] = new JsonObject { ["running"] = On && Up, ["startedAt"] = Now / 1000 - 8130, ["lastError"] = Error },
-        ["traffic"] = new JsonObject { ["total"] = new JsonObject { ["up"] = 81_000_000, ["down"] = 2_410_000_000, ["upRate"] = 210_000, ["downRate"] = 5_400_000 } },
+        ["cpu"] = new JsonObject { ["ok"] = true, ["router"] = 12.4, ["xray"] = 3.1, ["cores"] = 4 },
+        ["balancer"] = Balancer ? new JsonArray([.. Enumerable.Range(0, 7).Select(i => new JsonObject { ["tag"] = $"p{i}", ["name"] = $"Узел {i + 1}" })]) : null,
+        ["balancerPick"] = new JsonArray("p3"),
+        ["traffic"] = new JsonObject { ["memoryMb"] = 41.6,
+            ["outbounds"] = new JsonObject { ["p3"] = new JsonObject { ["up"] = 1, ["down"] = 1, ["upRate"] = 210_000, ["downRate"] = 5_400_000 } },
+            ["observatory"] = new JsonObject([.. Enumerable.Range(0, 6).Select(i => KeyValuePair.Create($"p{i}", (JsonNode?)new JsonObject { ["alive"] = i != 1, ["delay"] = 90 - i * 7 }))]),
+            ["total"] = new JsonObject { ["up"] = 81_000_000, ["down"] = 2_410_000_000, ["upRate"] = 210_000, ["downRate"] = 5_400_000 } },
     }.ToJsonString();
 
     string Subs() => Empty ? """{"subscriptions":[]}""" : $$"""

@@ -1,4 +1,4 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:WVpn.Controls">
   <Style Selector="Window">
     <Setter Property="FontFamily" Value="{StaticResource AppFont}" />
     <Setter Property="FontSize" Value="14" />
@@ -22,7 +22,6 @@
     <Setter Property="StrokeLineCap" Value="Round" /><Setter Property="StrokeJoin" Value="Round" />
   </Style>
 
-  <Style Selector="Viewbox.closed"><Setter Property="RenderTransform" Value="rotate(-90deg)" /></Style>
 
   <Style Selector="Button">
     <Setter Property="Background" Value="{DynamicResource Raised}" />
@@ -59,8 +58,15 @@
   <Style Selector="Button.primary.danger /template/ ContentPresenter, Button.primary.danger:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#c93030" /><Setter Property="Foreground" Value="#ffffff" /></Style>
   <Style Selector="Button.quiet"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
   <Style Selector="Button.square"><Setter Property="Width" Value="34" /><Setter Property="Padding" Value="0" /></Style>
+  <!-- the web's icon buttons and the group's name: nothing under the pointer but a brighter icon -->
+  <Style Selector="Button.bare"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+  <Style Selector="Button.bare.text"><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+  <Style Selector="Button.square.bare"><Setter Property="Width" Value="28" /><Setter Property="MinHeight" Value="28" /></Style>
+  <Style Selector="Button.square.bare Path.icon"><Setter Property="Stroke" Value="{DynamicResource Muted}" /></Style>
+  <Style Selector="Button.square.bare:pointerover Path.icon"><Setter Property="Stroke" Value="{DynamicResource Text}" /></Style>
+  <Style Selector="Button.bare:pointerover /template/ ContentPresenter, Button.bare:pressed /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
   <Style Selector="Button.pill">
-    <Setter Property="CornerRadius" Value="99" /><Setter Property="MinHeight" Value="28" /><Setter Property="Width" Value="92" />
+    <Setter Property="CornerRadius" Value="99" /><Setter Property="MinHeight" Value="28" /><Setter Property="Width" Value="90" />
     <Setter Property="Padding" Value="0" /><Setter Property="FontSize" Value="12.5" /><Setter Property="Background" Value="{DynamicResource Well}" />
     <Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="BorderBrush" Value="Transparent" />
   </Style>
@@ -77,8 +83,11 @@
     <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="MinHeight" Value="38" /><Setter Property="Padding" Value="12,0" /><Setter Property="Foreground" Value="{DynamicResource Muted}" />
   </Style>
-  <Style Selector="Button.nav.on"><Setter Property="Background" Value="{DynamicResource RaisedMore}" /><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
-  <Style Selector="Button.nav.on /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource RaisedMore}" /><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+  <Style Selector="Button.nav:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource Card}" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
+  <!-- the chosen one is marked by the lens behind it -->
+  <Style Selector="Button.nav.on"><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+  <Style Selector="Button.nav.on:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+  <Style Selector="Button.nav.on Path.icon"><Setter Property="Stroke" Value="{DynamicResource Accent}" /></Style>
   <Style Selector="RadioButton.seg">
     <Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Cursor" Value="Hand" />
     <Setter Property="Template">
@@ -122,49 +131,80 @@
 
   <!-- a server is a button over its whole row -->
   <Style Selector="Button.server">
-    <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="12,7" /><Setter Property="Margin" Value="6,1" /><Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="11,5,9,5" /><Setter Property="MinHeight" Value="52" /><Setter Property="Margin" Value="6,1" /><Setter Property="FontWeight" Value="Normal" />
     <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
   </Style>
-  <Style Selector="Button.server:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource Raised}" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
-  <Style Selector="Button.server.on"><Setter Property="Background" Value="{DynamicResource RaisedMore}" /></Style>
-  <Style Selector="Button.server.on:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource RaisedMore}" /></Style>
-  <Style Selector="Ellipse.dot"><Setter Property="Width" Value="8" /><Setter Property="Height" Value="8" /><Setter Property="Fill" Value="{DynamicResource Line}" /></Style>
-  <Style Selector="Ellipse.dot.on"><Setter Property="Fill" Value="{DynamicResource Muted}" /></Style>
-  <Style Selector="Ellipse.dot.live"><Setter Property="Fill" Value="{DynamicResource Good}" /></Style>
+  <Style Selector="Button.server:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource Card}" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
+  <Style Selector="Button.server.on:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+  <Style Selector="Border.dot"><Setter Property="Width" Value="8" /><Setter Property="Height" Value="8" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Background" Value="{DynamicResource Track}" /></Style>
+  <Style Selector="Border.dot.on"><Setter Property="Background" Value="{DynamicResource Muted}" /></Style>
+  <Style Selector="Border.dot.bad"><Setter Property="Background" Value="{DynamicResource Bad}" /></Style>
+  <Style Selector="Border.dot.live"><Setter Property="Background" Value="{DynamicResource Good}" /></Style>
+  <Style Selector="Button.server Border.dot.live"><Setter Property="BoxShadow" Value="0 0 8 0 #a05ee39a" /></Style>
+  <Style Selector="Border.dot.picked"><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="BoxShadow" Value="0 0 8 0 #4aa3ea" /></Style>
+  <Style Selector="Button.server Border.dot.ping"><Setter Property="Opacity" Value="0" /><Setter Property="BoxShadow" Value="0 0 0 0 #00000000" /></Style>
+  <Style Selector="Decorator.fold.closed"><Setter Property="RenderTransform" Value="rotate(-90deg)" /></Style>
 
-  <!-- the power button: a dark bead, lit in the logo's blue when on -->
+  <!-- a balancer's server; the one in use wears the lens's glass -->
+  <Style Selector="Border.node"><Setter Property="Height" Value="30" /><Setter Property="Padding" Value="10,0" /><Setter Property="CornerRadius" Value="10" /><Setter Property="Background" Value="Transparent" /></Style>
+  <Style Selector="Border.node.down"><Setter Property="Opacity" Value="0.5" /></Style>
+  <Style Selector="Border.node.active"><Setter Property="Background" Value="{DynamicResource Raised}" /><Setter Property="BoxShadow" Value="inset 0 1 0 0 #1fffffff" /></Style>
+  <Style Selector="Border.node TextBlock.value"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+  <Style Selector="Border.node.down TextBlock.value"><Setter Property="Foreground" Value="{DynamicResource Bad}" /></Style>
+  <Style Selector="Border.node.active TextBlock.value"><Setter Property="Foreground" Value="{DynamicResource Accent}" /></Style>
+
+  <Style Selector="Border.edge"><Setter Property="BorderBrush" Value="{DynamicResource Good}" /></Style>
+  <Style Selector="Border.edge.bad"><Setter Property="BorderBrush" Value="{DynamicResource Bad}" /></Style>
+  <Style Selector="MenuFlyoutPresenter">
+    <Setter Property="Background" Value="{DynamicResource Menu}" /><Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    <Setter Property="CornerRadius" Value="14" /><Setter Property="Padding" Value="4" /><Setter Property="MinWidth" Value="150" />
+  </Style>
+  <Style Selector="MenuFlyoutPresenter MenuItem"><Setter Property="CornerRadius" Value="10" /><Setter Property="MinHeight" Value="32" /></Style>
+  <Style Selector="Panel.beat Path.icon"><Setter Property="Stroke" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="MenuItem.danger"><Setter Property="Foreground" Value="{DynamicResource Bad}" /></Style>
+  <!-- icons that show their work are not dimmed meanwhile -->
+  <Style Selector="Button.busy:disabled"><Setter Property="Opacity" Value="1" /></Style>
+
+  <!-- the power button: a glass bead, lit in the logo's blue when on; the ring is Controls/PowerRing.cs -->
   <Style Selector="Button.power">
     <Setter Property="Width" Value="92" /><Setter Property="Height" Value="92" /><Setter Property="CornerRadius" Value="46" /><Setter Property="Padding" Value="0" />
-    <Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="Background" Value="{DynamicResource Well}" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.3" /></Transitions></Setter>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="Background" Value="{DynamicResource Bead}" /><Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" /><Setter Property="ClipToBounds" Value="False" />
   </Style>
-  <Style Selector="Button.power:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource Raised}" /></Style>
-  <Style Selector="Button.power.starting"><Setter Property="Foreground" Value="{DynamicResource Accent}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
-  <Style Selector="Button.power.on">
-    <Setter Property="Foreground" Value="#041631" /><Setter Property="BorderBrush" Value="#8cc6f3" />
-    <Setter Property="Background">
-      <RadialGradientBrush Center="50%,28%" GradientOrigin="50%,28%" RadiusX="80%" RadiusY="80%">
-        <GradientStop Color="#9fd0f7" Offset="0" /><GradientStop Color="#4aa3ea" Offset="0.55" /><GradientStop Color="#1f5fae" Offset="1" />
-      </RadialGradientBrush>
-    </Setter>
+  <Style Selector="Button.power /template/ ContentPresenter"><Setter Property="ClipToBounds" Value="False" /><Setter Property="BoxShadow" Value="{DynamicResource BeadEdge}" /></Style>
+  <Style Selector="Button.power:pointerover /template/ ContentPresenter, Button.power:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Bead}" /><Setter Property="Foreground" Value="{DynamicResource Text}" />
   </Style>
+  <Style Selector="Button.power.on"><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /><Setter Property="Background" Value="{DynamicResource BeadLit}" /></Style>
+  <Style Selector="Button.power.on /template/ ContentPresenter"><Setter Property="BoxShadow" Value="{DynamicResource BeadLitEdge}" /></Style>
   <Style Selector="Button.power.on:pointerover /template/ ContentPresenter, Button.power.on:pressed /template/ ContentPresenter">
-    <Setter Property="Foreground" Value="#041631" /><Setter Property="BorderBrush" Value="#8cc6f3" />
-    <Setter Property="Background">
-      <RadialGradientBrush Center="50%,28%" GradientOrigin="50%,28%" RadiusX="80%" RadiusY="80%">
-        <GradientStop Color="#9fd0f7" Offset="0" /><GradientStop Color="#4aa3ea" Offset="0.55" /><GradientStop Color="#1f5fae" Offset="1" />
-      </RadialGradientBrush>
+    <Setter Property="Background" Value="{DynamicResource BeadLit}" /><Setter Property="Foreground" Value="{DynamicResource Text}" />
+  </Style>
+  <Style Selector="Button.power.blocked"><Setter Property="Foreground" Value="{DynamicResource Bad}" /></Style>
+  <Style Selector="Button.power.blocked:pointerover /template/ ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Bad}" /></Style>
+  <Style Selector="c|Glass.hero.on"><Setter Property="Glow" Value="1" /></Style>
+
+  <!-- the web's switch -->
+  <Style Selector="ToggleSwitch">
+    <Setter Property="Cursor" Value="Hand" /><Setter Property="MinWidth" Value="0" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="Track" Width="40" Height="20" CornerRadius="10" BorderThickness="1">
+            <Border Name="Knob" Width="10" Height="10" CornerRadius="5" Margin="4,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" />
+          </Border>
+          <!-- the control asks for these two and moves them; ours moves by the styles below -->
+          <Panel Name="PART_SwitchKnob" IsHitTestVisible="False" Width="0" Height="0"><Panel Name="PART_MovingKnobs" /></Panel>
+        </Panel>
+      </ControlTemplate>
     </Setter>
   </Style>
-  <Style Selector="Button.power.blocked">
-    <Setter Property="Foreground" Value="{DynamicResource Bad}" /><Setter Property="BorderBrush" Value="{DynamicResource Bad}" />
-  </Style>
-  <Style Selector="Button.power.blocked:pointerover /template/ ContentPresenter">
-    <Setter Property="Foreground" Value="{DynamicResource Bad}" /><Setter Property="BorderBrush" Value="{DynamicResource Bad}" />
-  </Style>
-
-  <Style Selector="ToggleSwitch"><Setter Property="OnContent" Value="" /><Setter Property="OffContent" Value="" /><Setter Property="MinWidth" Value="0" /></Style>
+  <Style Selector="ToggleSwitch /template/ Border#Track"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource Muted}" /></Style>
+  <Style Selector="ToggleSwitch /template/ Border#Knob"><Setter Property="Background" Value="{DynamicResource Muted}" /><Setter Property="RenderTransform" Value="translateX(0px)" /></Style>
+  <Style Selector="ToggleSwitch:checked /template/ Border#Track"><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+  <Style Selector="ToggleSwitch:checked /template/ Border#Knob"><Setter Property="Background" Value="#ffffff" /><Setter Property="RenderTransform" Value="translateX(20px)" /></Style>
+  <Style Selector="ToggleSwitch:focus-visible /template/ Border#Track"><Setter Property="BoxShadow" Value="0 0 0 2 #4aa3ea" /></Style>
+  <Style Selector="ToggleSwitch:disabled"><Setter Property="Opacity" Value="0.45" /></Style>
   <Style Selector="ProgressBar"><Setter Property="MinWidth" Value="40" /></Style>
 </Styles>

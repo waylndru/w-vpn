@@ -43,6 +43,13 @@ public static class Format
 
     public static string Date(long unix) => DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime.ToString("d MMM yyyy", L.Culture);
 
+    /// <summary>The hour, and the day if it is not today.</summary>
+    public static string Time(long unix)
+    {
+        var t = DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime;
+        return t.ToString(t.Date == DateTime.Today ? "HH:mm" : "d MMM, HH:mm", L.Culture);
+    }
+
     public static string Servers(int n)
     {
         if (!L.Ru) return n == 1 ? "1 server" : $"{n} servers";

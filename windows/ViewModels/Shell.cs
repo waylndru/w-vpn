@@ -6,12 +6,17 @@ using WVpn.Core;
 
 namespace WVpn.ViewModels;
 
-public enum Page { Servers, Subscriptions, Routes, Logs, Settings }
+public enum Page { Servers, Subscriptions, Routes, Logs, Settings, System }
 
 /// <summary>What the tray icon and the power button show.</summary>
 public enum VpnState { Unknown, NoService, Off, Starting, On, Blocked }
 
-public sealed record Toast(string Text, bool Bad);
+public sealed partial class Toast(string text, bool bad) : ObservableObject
+{
+    public string Text => text;
+    public bool Bad => bad;
+    [ObservableProperty] bool leaving; // it fades out
+}
 
 /// <summary>A question or a form over the whole window; Accept keeps it open while it throws.</summary>
 public abstract partial class Dialog : ObservableObject
@@ -19,6 +24,8 @@ public abstract partial class Dialog : ObservableObject
     public required string Title { get; init; }
     public required string AcceptText { get; init; }
     public bool Danger { get; init; }
+    /// <summary>Only to read: closing is all there is to do.</summary>
+    public bool ReadOnly { get; init; }
     public double Width { get; init; } = 480;
     public required Func<Task> Accept { get; init; }
     [ObservableProperty] string error = "";
@@ -42,33 +49,49 @@ public sealed partial class SubscriptionDialog : Dialog
     public string UserAgent { get; init; } = "";
 }
 
-/// <summary>The whole app: one status poll, the pages, dialogs and messages.</summary>
+/// <summary>One device, this PC or a router: its status poll, pages and dialogs.</summary>
 public sealed partial class Shell : ObservableObject
 {
+    public Hub Hub { get; }
     public Api Api { get; }
-    public Prefs Prefs { get; }
+    public Prefs Prefs => Hub.Prefs;
+    /// <summary>Null for this PC.</summary>
+    public Router? Router { get; }
+    readonly RouterLink? link;
+    public bool IsRouter => Router != null;
+    public bool IsPc => Router == null;
+    public string Name => Router?.Name ?? L.ThisPc;
+    [ObservableProperty] bool isCurrent;
+    // what a router said instead of its status
+    string problem = "";
+    bool wrongPassword;
     public ServersPage Servers { get; }
     public SubscriptionsPage Subscriptions { get; }
     public RoutesPage Routes { get; }
     public LogsPage Logs { get; }
     public SettingsPage Settings { get; }
-    public ObservableCollection<Toast> Toasts { get; } = [];
+    readonly SystemPage systemPage;
     public ObservableCollection<Sample> Speed { get; } = [];
 
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(PageModel))] Page page;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(PageModel), nameof(HasPage), nameof(HasProblem))] Page page;
     [ObservableProperty] Dialog? dialog;
     [ObservableProperty] bool busy;
+    [ObservableProperty] int switches;
     [ObservableProperty] bool installing;
     [ObservableProperty] Status? status;
     [ObservableProperty] SystemInfo? system;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StateText), nameof(StateHint), nameof(IsOn), nameof(IsBlocked), nameof(IsWanted),
-        nameof(IsStarting), nameof(NoService), nameof(HasService), nameof(ToggleText))]
+    [NotifyPropertyChangedFor(nameof(StateText), nameof(StateHint), nameof(IsOn), nameof(IsLit), nameof(IsBlocked), nameof(IsWanted),
+        nameof(IsStarting), nameof(NoService), nameof(HasService), nameof(IsWaiting), nameof(HasPage), nameof(HasProblem), nameof(ToggleText))]
     VpnState state;
 
     [ObservableProperty] string serverName = "";
     [ObservableProperty] string error = "";
-    [ObservableProperty] string downRate = "", upRate = "", downTotal = "", upTotal = "", uptime = "";
+    [ObservableProperty] double downRate, upRate, cpuLoad;
+    [ObservableProperty] bool hasCpu;
+    [ObservableProperty] string since = "", cpuXray = "";
+    public Balancer Balancer { get; } = new();
+    [ObservableProperty] string downTotal = "", upTotal = "", uptime = "";
     [ObservableProperty] string otherVersion = "";
 
     public object PageModel => Page switch
@@ -77,15 +100,23 @@ public sealed partial class Shell : ObservableObject
         Page.Routes => Routes,
         Page.Logs => Logs,
         Page.Settings => Settings,
+        Page.System => systemPage,
         _ => Servers,
     };
 
     public bool IsOn => State == VpnState.On;
+    /// <summary>The power button is lit from the press on.</summary>
+    public bool IsLit => State is VpnState.On or VpnState.Starting;
     public bool IsBlocked => State == VpnState.Blocked;
     public bool IsStarting => State is VpnState.Starting or VpnState.Blocked;
     public bool IsWanted => State is VpnState.On or VpnState.Starting or VpnState.Blocked;
     public bool NoService => State == VpnState.NoService;
+    /// <summary>A router that has not answered yet.</summary>
+    public bool IsWaiting => IsRouter && State == VpnState.Unknown;
     public bool HasService => State is not (VpnState.NoService or VpnState.Unknown);
+    /// <summary>The look of the window can be changed without the service, too.</summary>
+    public bool HasPage => HasService || Page == Page.System;
+    public bool HasProblem => NoService && Page != Page.System;
     public string ToggleText => IsWanted ? L.Disconnect : L.Connect;
 
     public string StateText => State switch
@@ -102,34 +133,40 @@ public sealed partial class Shell : ObservableObject
               "VPN упал и запускается заново. Kill switch не пускает трафик в обход.")
         : "";
 
-    public string ServiceTitle => Installed.HasService
+    public string ServiceTitle => IsRouter ? wrongPassword
+        ? L.T($"{Name} does not accept the password", $"{Name} не принимает пароль")
+        : L.T($"{Name} does not answer", $"{Name} не отвечает") : Installed.HasService
         ? L.T("The w-vpn service does not answer", "Служба w-vpn не отвечает")
         : L.T("One step left: install w-vpn", "Остался один шаг: установить w-vpn");
-    public string ServiceText => Installed.HasService
+    public string ServiceText => IsRouter ? wrongPassword
+        ? L.T("It was changed, or belongs to another Windows user.", "Его сменили, или он сохранён под другим пользователем Windows.")
+        : problem != "" ? problem : L.T($"{Router!.Address}. The window keeps trying.", $"{Router!.Address}. Окно продолжает пробовать.") : Installed.HasService
         ? L.T("It runs the VPN. Windows will ask for permission to start it again.",
               "Она отвечает за VPN. Windows спросит разрешение запустить её снова.")
         : L.T("The VPN runs as a Windows service, so it starts with the PC. Windows will ask for permission once.",
               "VPN работает как служба Windows и включается вместе с компьютером. Windows один раз спросит разрешение.");
-    public string ServiceButton => Installed.HasService ? L.T("Start the service", "Запустить службу") : L.T("Install", "Установить");
+    public string ServiceButton => IsRouter ? wrongPassword ? L.T("Enter the password", "Ввести пароль") : L.Edit : Installed.HasService ? L.T("Start the service", "Запустить службу") : L.T("Install", "Установить");
 
     /// <summary>Set by the app: hands over to the installed copy, true if there is one to hand over to.</summary>
     public Func<string, Task<bool>>? HandOver { get; set; }
-    /// <summary>Whether the window is on the screen; in the tray only the state is asked for.</summary>
+    public string NoAnswer => IsRouter ? L.T($"{Name} does not answer", $"{Name} не отвечает") : L.T("The service does not answer", "Служба не отвечает");
+
+    /// <summary>Whether this device is on the screen; otherwise only its state is asked for.</summary>
     public bool Visible { get; set; }
 
     readonly DispatcherTimer timer;
     bool polling, seen;
     DateTime switchingUntil, downSince;
 
-    public Shell(Api api, Prefs prefs)
+    public Shell(Hub hub, Api api, Router? router = null, RouterLink? link = null)
     {
-        Api = api;
-        Prefs = prefs;
+        (Hub, Api, Router, this.link) = (hub, api, router, link);
         Servers = new(this);
         Subscriptions = new(this);
         Routes = new(this);
         Logs = new(this);
         Settings = new(this);
+        systemPage = new(this);
         timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Tick());
     }
 
@@ -139,11 +176,31 @@ public sealed partial class Shell : ObservableObject
         _ = Poll();
     }
 
+    public void Stop()
+    {
+        timer.Stop();
+        link?.Dispose();
+    }
+
+    /// <summary>The window has turned to this device.</summary>
+    public void Shown()
+    {
+        Speed.Clear();
+        _ = seen ? Reload() : Poll();
+        if (seen) OnPageChanged(Page);
+    }
+
     int ticks;
 
     void Tick()
     {
         ticks++;
+        if (IsRouter && !Visible)
+        {
+            // the dot in the list, now and then
+            if (Hub.Visible && ticks % 15 == 0) _ = Poll();
+            return;
+        }
         if (Visible && Status?.Xray is { Running: true } x) Uptime = Format.Duration(x.StartedAt);
         // quick while something changes, slow in the tray
         var every = IsStarting || State == VpnState.NoService || Busy ? 1 : Visible ? 2 : 4;
@@ -155,6 +212,11 @@ public sealed partial class Shell : ObservableObject
         }
     }
 
+    int presses; // of the power button and of servers
+    bool pressed; // the service has not answered to it yet
+
+    void Press(bool begin) => (pressed, presses) = (begin, presses + 1);
+
     public async Task Poll()
     {
         if (polling) return;
@@ -162,30 +224,57 @@ public sealed partial class Shell : ObservableObject
         try
         {
             var back = downSince != default;
-            var st = await Api.Get("status", Json.Default.Status);
+            // an answer from before a press of the button is out of date
+            Status st;
+            int asked;
+            do
+            {
+                asked = presses;
+                st = await Api.Get("status", Json.Default.Status);
+            } while (asked != presses);
+            if (IsRouter) Answered();
+            if (pressed) return;
             Show(st);
+            if (IsRouter && !Visible) return;
             // an update may restart the service between two polls
             if (!seen || back || System != null && st.Version != null && st.Version != System.Version)
             {
                 seen = true;
                 await Reload();
+                if (Page is Page.Routes or Page.Settings) OnPageChanged(Page);
             }
+        }
+        catch (Exception e) when (IsRouter && e is ApiException or global::System.Text.Json.JsonException)
+        {
+            Refused(e is ApiException ? e.Message : L.T("Something answers there, but it is not w-vpn", "По этому адресу отвечает не w-vpn"), e is SignInException);
         }
         catch (NoServiceException)
         {
             // a restart of the service takes a moment: no alarm for that
             if (downSince == default) downSince = DateTime.UtcNow;
-            if (!seen && !Installed.HasService || DateTime.UtcNow - downSince > TimeSpan.FromSeconds(5))
+            if (!seen && (IsRouter || !Installed.HasService) || DateTime.UtcNow - downSince > TimeSpan.FromSeconds(5))
             {
-                seen = false;
-                State = VpnState.NoService;
-                OnPropertyChanged(nameof(ServiceTitle));
-                OnPropertyChanged(nameof(ServiceText));
-                OnPropertyChanged(nameof(ServiceButton));
+                Refused("", false);
             }
         }
         catch (ApiException) { }
         finally { polling = false; }
+    }
+
+    void Refused(string why, bool password)
+    {
+        (seen, problem, wrongPassword) = (false, why, password);
+        State = VpnState.NoService;
+        OnPropertyChanged(nameof(ServiceTitle));
+        OnPropertyChanged(nameof(ServiceText));
+        OnPropertyChanged(nameof(ServiceButton));
+    }
+
+    void Answered()
+    {
+        if (link is not { Ip: not "" } l || Router!.LastIp == l.Ip) return;
+        Router.LastIp = l.Ip;
+        Prefs.Save();
     }
 
     void Show(Status st)
@@ -202,15 +291,23 @@ public sealed partial class Shell : ObservableObject
         if (up)
         {
             var t = st.Traffic?.Total ?? new Counter(0, 0, 0, 0);
-            DownRate = Format.Speed(t.DownRate);
-            UpRate = Format.Speed(t.UpRate);
+            DownRate = t.DownRate;
+            UpRate = t.UpRate;
             DownTotal = Format.Bytes(t.Down);
             UpTotal = Format.Bytes(t.Up);
             Uptime = Format.Duration(st.Xray.StartedAt);
+            Since = $"{L.T("since", "с")} {Format.Time(st.Xray.StartedAt)}";
+            HasCpu = st.Cpu is { Ok: true };
+            if (st.Cpu is { Ok: true } cpu)
+            {
+                CpuLoad = cpu.Router;
+                CpuXray = $"Xray {cpu.Xray:0}%" + (st.Traffic?.MemoryMb > 0 ? $" · {st.Traffic.MemoryMb:0} {L.T("MB", "МБ")}" : "");
+            }
             Speed.Add(new Sample(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), t.DownRate, t.UpRate));
-            while (Speed.Count > 150) Speed.RemoveAt(0);
+            while (Speed.Count > 155) Speed.RemoveAt(0);
         }
         else if (!steady) Speed.Clear();
+        Balancer.Show(st, IsOn);
         Servers.Mark(st.Selected?.Id, IsOn);
     }
 
@@ -223,10 +320,10 @@ public sealed partial class Shell : ObservableObject
     {
         System = await Api.Get("system", Json.Default.SystemInfo);
         var mine = Version;
-        OtherVersion = !Installed.IsThis && mine != "" && System.Version != mine
+        OtherVersion = IsPc && !Installed.IsThis && mine != "" && System.Version != mine
             ? L.T($"Version {System.Version} is installed, this is {mine}.", $"Установлена версия {System.Version}, а это {mine}.") : "";
         // the files were updated under a running window: the new one takes over
-        if (Installed.IsThis && System.Version != mine && HandOver != null && await HandOver(System.Version)) return;
+        if (IsPc && Installed.IsThis && System.Version != mine && HandOver != null && await HandOver(System.Version)) return;
         await Servers.Load();
         await Subscriptions.Load();
         await Settings.Load();
@@ -250,9 +347,11 @@ public sealed partial class Shell : ObservableObject
     {
         if (Busy || !HasService) return;
         Busy = true;
+        Press(true);
         var on = !IsWanted;
         if (on) { turnedOn = DateTime.UtcNow; State = VpnState.Starting; }
         await Try(() => Api.Post("connect", new EnabledBody(on), Json.Default.EnabledBody));
+        Press(false);
         Busy = false;
         await Poll();
     }
@@ -264,10 +363,12 @@ public sealed partial class Shell : ObservableObject
     {
         if (Busy || s.IsSelected && IsWanted) return;
         Busy = true;
-        if (IsOn) switchingUntil = DateTime.UtcNow.AddSeconds(4);
+        Press(true);
+        if (IsOn) { switchingUntil = DateTime.UtcNow.AddSeconds(4); Switches++; }
         else { turnedOn = DateTime.UtcNow; State = VpnState.Starting; }
         Servers.Mark(s.Id, false);
         await Try(() => Api.Post($"servers/{s.Id}/select"));
+        Press(false);
         Busy = false;
         await Poll();
     }
@@ -284,13 +385,49 @@ public sealed partial class Shell : ObservableObject
             Page.Routes => Try(Routes.Load),
             Page.Logs => Logs.Load(),
             Page.Settings => Settings.Open(),
+            Page.System => Try(Settings.Load),
             _ => Try(Servers.Load),
         };
+    }
+
+    public void ChangePassword(string why = "")
+    {
+        PasswordDialog d = null!;
+        d = new PasswordDialog
+        {
+            Title = L.PasswordChange, AcceptText = L.T("Change", "Сменить"), Text = why, User = Router!.User,
+            Accept = async () =>
+            {
+                if (d.Password != d.Again) throw new ApiException(L.T("The passwords do not match", "Пароли не совпадают"));
+                var user = d.User.Trim() is { Length: > 0 } u ? u : Router.User;
+                await Api.Post("password", new PasswordBody(user, Router.Password(), d.Password), Json.Default.PasswordBody);
+                (Router.User, Router.Secret) = (user, Router.Hide(d.Password));
+                Prefs.Save();
+                link!.Use(user, d.Password);
+                Say(L.T("Password changed", "Пароль изменён"));
+            },
+        };
+        Dialog = d;
+    }
+
+    [RelayCommand] void Password() => ChangePassword();
+    [RelayCommand] void EditRouter() => Hub.Edit(this);
+    [RelayCommand] void RemoveRouter() => Hub.Remove(this);
+    [RelayCommand]
+    void Pick()
+    {
+        if (Page == Page.System) Page = Page.Servers;
+        Hub.Open(this);
     }
 
     [RelayCommand]
     async Task Install()
     {
+        if (IsRouter)
+        {
+            Hub.Edit(this);
+            return;
+        }
         if (Installing) return;
         Installing = true;
         var ok = await Installed.Install();
@@ -308,19 +445,13 @@ public sealed partial class Shell : ObservableObject
             await action();
             return true;
         }
-        catch (NoServiceException) { Say(L.T("The service does not answer", "Служба не отвечает"), true); }
+        catch (NoServiceException) { Say(NoAnswer, true); }
         catch (Exception e) when (e is ApiException or TaskCanceledException or global::System.Text.Json.JsonException) { Say(e.Message, true); }
         return false;
     }
 
-    public async void Say(string text, bool bad = false)
-    {
-        var t = new Toast(text, bad);
-        Toasts.Add(t);
-        if (Toasts.Count > 3) Toasts.RemoveAt(0);
-        await Task.Delay(bad ? 7000 : 3000);
-        Toasts.Remove(t);
-    }
+    // a message about a device that is no longer on the screen says which one
+    public void Say(string text, bool bad = false) => Hub.Say(IsCurrent ? text : $"{Name}: {text}", bad);
 
     [RelayCommand]
     void Dismiss() { if (Dialog is { Busy: false }) Dialog = null; }
@@ -334,9 +465,9 @@ public sealed partial class Shell : ObservableObject
         try
         {
             await d.Accept();
-            Dialog = null;
+            if (Dialog == d) Dialog = null;
         }
-        catch (NoServiceException) { d.Error = L.T("The service does not answer", "Служба не отвечает"); }
+        catch (NoServiceException) { d.Error = NoAnswer; }
         catch (Exception e) when (e is ApiException or TaskCanceledException or global::System.Text.Json.JsonException) { d.Error = e.Message; }
         finally { d.Busy = false; }
     }

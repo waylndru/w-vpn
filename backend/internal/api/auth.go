@@ -2,7 +2,6 @@ package api
 
 import (
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -10,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -103,40 +101,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	setSession(w, st.Auth.Secret, st.Auth.Username)
 	writeJSON(w, map[string]any{"ok": true})
-}
-
-// enterKey opens the web UI once, within half a minute of being made.
-type enterKey struct {
-	mu   sync.Mutex
-	key  string
-	till time.Time
-}
-
-func (e *enterKey) newKey() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.key, e.till = hex.EncodeToString(b), time.Now().Add(30*time.Second)
-	return e.key
-}
-
-func (e *enterKey) use(key string) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	ok := e.key != "" && hmac.Equal([]byte(key), []byte(e.key)) && time.Now().Before(e.till)
-	if ok {
-		e.key = ""
-	}
-	return ok
-}
-
-func (s *Server) handleEnter(w http.ResponseWriter, r *http.Request) {
-	if s.enter.use(r.URL.Query().Get("key")) {
-		st := s.store.Get()
-		setSession(w, st.Auth.Secret, st.Auth.Username)
-	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

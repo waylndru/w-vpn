@@ -10,7 +10,6 @@
   import Modal from '../components/Modal.svelte';
   import JsonEditor from '../components/JsonEditor.svelte';
   import XrayCore from '../components/XrayCore.svelte';
-  import Seg from '../components/Seg.svelte';
   import Switch from '../components/Switch.svelte';
 
   let s = $state(null); // what the page shows
@@ -163,28 +162,16 @@
 
 {#if s}
   <section class="card">
-    <h3>{system?.desktop ? tr('Connection', 'Подключение') : tr('Local network', 'Локальная сеть')}</h3>
-    {#if system?.desktop}
-      <div class="field">
-        <span>{tr('What goes through the VPN', 'Что идёт через VPN')}</span>
-        <Seg options={[['tun', tr('Whole PC', 'Весь компьютер')], ['proxy', tr('Browsers', 'Браузеры')], ['both', tr('Both ways', 'Оба способа')]]}
-          value={s.mode} onpick={(v) => { s.mode = v; flip('mode'); }} label={tr('What goes through the VPN', 'Что идёт через VPN')} />
-      </div>
-      <Switch bind:checked={s.killSwitch} onchange={() => flip('killSwitch')} title={tr('Block the internet if the VPN drops', 'Блокировать интернет, если VPN упал')} />
-      {#if s.mode !== 'tun'}
-        <label class="line"><span class="line-text">{tr('Proxy port', 'Порт прокси')}</span><input type="number" class="num" bind:value={s.proxyPort} /></label>
-      {/if}
-    {:else}
-      <Switch bind:checked={s.dnsEnabled} onchange={() => flip('dnsEnabled')} title={tr('DNS server', 'DNS-сервер')}
-        hint={tr("Answers the network's DNS requests through Xray. Off: the router resolves names as before.", 'Отвечает на DNS-запросы сети через Xray. Выключен: роутер определяет адреса как раньше.')} />
-      {#if s.dnsEnabled}
-        <label class="line"><span class="line-text">{tr('DNS port', 'Порт DNS')}</span><input type="number" class="num" bind:value={s.dnsPort} /></label>
-      {/if}
-      <Switch bind:checked={s.proxyEnabled} onchange={() => flip('proxyEnabled')} title={tr('SOCKS5 and HTTP proxy', 'Прокси SOCKS5 и HTTP')}
-        hint={tr('For devices and apps that use the VPN without changes to the routes of the router.', 'Для устройств и программ, которым нужен VPN без изменения маршрутов на роутере.')} />
-      {#if s.proxyEnabled}
-        <label class="line"><span class="line-text">{tr('Proxy port', 'Порт прокси')}</span><input type="number" class="num" bind:value={s.proxyPort} /></label>
-      {/if}
+    <h3>{tr('Local network', 'Локальная сеть')}</h3>
+    <Switch bind:checked={s.dnsEnabled} onchange={() => flip('dnsEnabled')} title={tr('DNS server', 'DNS-сервер')}
+      hint={tr("Answers the network's DNS requests through Xray. Off: the router resolves names as before.", 'Отвечает на DNS-запросы сети через Xray. Выключен: роутер определяет адреса как раньше.')} />
+    {#if s.dnsEnabled}
+      <label class="line"><span class="line-text">{tr('DNS port', 'Порт DNS')}</span><input type="number" class="num" bind:value={s.dnsPort} /></label>
+    {/if}
+    <Switch bind:checked={s.proxyEnabled} onchange={() => flip('proxyEnabled')} title={tr('SOCKS5 and HTTP proxy', 'Прокси SOCKS5 и HTTP')}
+      hint={tr('For devices and apps that use the VPN without changes to the routes of the router.', 'Для устройств и программ, которым нужен VPN без изменения маршрутов на роутере.')} />
+    {#if s.proxyEnabled}
+      <label class="line"><span class="line-text">{tr('Proxy port', 'Порт прокси')}</span><input type="number" class="num" bind:value={s.proxyPort} /></label>
     {/if}
     <label class="line"><span class="line-text">{tr('MTU of the tunnel', 'MTU туннеля')}</span><input type="number" class="num" bind:value={s.mtu} /></label>
   </section>
@@ -308,7 +295,7 @@
       <div class="section-head flat">
         <div>
           w-vpn {system.version} · Xray {system.xrayVersion}
-          {#if !system.desktop}<div class="muted small">{system.lanIface} {system.containerIp}</div>{/if}
+          <div class="muted small">{system.lanIface} {system.containerIp}</div>
         </div>
         <button onclick={showEffective}>{tr('Show the running config', 'Показать рабочий конфиг')}</button>
       </div>

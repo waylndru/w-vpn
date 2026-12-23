@@ -18,11 +18,7 @@ if [ ! -f "$ZIP" ]; then
 fi
 unzip -qo "$ZIP" xray.exe wintun.dll LICENSE LICENSE-Wintun -d "$OUT/xray"
 
-./dev-node.sh npm run build >/dev/null
-DIST=backend/internal/webui/dist
-cp "$DIST/index.html" out/cache/index.html
-trap 'rm -rf "$DIST"; mkdir -p "$DIST"; cp out/cache/index.html "$DIST/index.html"; rm -f backend/w-vpn-service.exe' EXIT
-cp -r web/dist/. "$DIST/"
+trap 'rm -f backend/w-vpn-service.exe' EXIT
 ./dev-go.sh env GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
     go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o w-vpn-service.exe .
 mv backend/w-vpn-service.exe "$OUT/"
