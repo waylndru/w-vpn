@@ -158,6 +158,17 @@
 
   <section class="card">
     <h3>Network</h3>
+    {#if system?.desktop}
+      <label>
+        Mode
+        <select bind:value={s.mode}>
+          <option value="tun">TUN: all traffic of this PC</option>
+          <option value="proxy">System proxy: browsers and apps that respect it</option>
+          <option value="both">TUN and system proxy</option>
+        </select>
+      </label>
+      <label class="inline mt">Proxy port <input type="number" class="num" bind:value={s.proxyPort} disabled={s.mode === 'tun'} /></label>
+    {:else}
     <div class="grid2">
       <div>
         <label class="check"><input type="checkbox" bind:checked={s.dnsEnabled} /> DNS server for the LAN</label>
@@ -170,6 +181,7 @@
         <label class="inline">Port <input type="number" class="num" bind:value={s.proxyPort} disabled={!s.proxyEnabled} /></label>
       </div>
     </div>
+    {/if}
     <label class="inline mt">TUN MTU <input type="number" class="num" bind:value={s.mtu} /></label>
   </section>
 

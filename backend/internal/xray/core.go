@@ -109,8 +109,26 @@ func splitVersion(v string) ([]int, string) {
 	return nums, suffix
 }
 
+// coreFiles is what a release archive holds that we need, the binary first.
+// On Windows Xray loads the TUN driver's library from its own folder.
+var coreFiles = func() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"xray.exe", "wintun.dll"}
+	}
+	return []string{"xray"}
+}()
+
 // assetName is the release archive for the machine we run on.
 func assetName() (string, error) {
+	if runtime.GOOS == "windows" {
+		switch runtime.GOARCH {
+		case "amd64":
+			return "Xray-windows-64.zip", nil
+		case "arm64":
+			return "Xray-windows-arm64-v8a.zip", nil
+		}
+		return "", fmt.Errorf("no Xray release for Windows on %s", runtime.GOARCH)
+	}
 	switch runtime.GOARCH {
 	case "amd64":
 		return "Xray-linux-64.zip", nil
@@ -138,7 +156,7 @@ func BinaryVersion(bin string) string {
 	return NormVersion(f[1])
 }
 
-func (c *Cores) binPath(v string) string { return filepath.Join(c.Dir, v, "xray") }
+func (c *Cores) binPath(v string) string { return filepath.Join(c.Dir, v, coreFiles[0]) }
 
 // ImageVersion is the version of the binary in the image (cached).
 func (c *Cores) ImageVersion() string {
@@ -214,7 +232,16 @@ func (c *Cores) Fetch(ctx context.Context, v string) (string, bool, error) {
 	}
 	var err error
 	if v == c.ImageVersion() {
-		err = copyFile(c.ImageBin, dest)
+		// the binary last: with it in place the version counts as usable
+		for _, f := range slices.Backward(coreFiles) {
+			src := filepath.Join(filepath.Dir(c.ImageBin), f)
+			if f == coreFiles[0] {
+				src = c.ImageBin
+			}
+			if err = copyFile(src, filepath.Join(filepath.Dir(dest), f)); err != nil {
+				break
+			}
+		}
 	} else {
 		err = c.download(ctx, v, dest)
 	}
@@ -281,18 +308,22 @@ func extractXray(zipPath, dest string) error {
 		return err
 	}
 	defer zr.Close()
-	for _, f := range zr.File {
-		if f.Name != "xray" {
-			continue
+	for _, name := range slices.Backward(coreFiles) {
+		f, err := zr.Open(name)
+		if err != nil {
+			return errors.New("no " + name + " in the archive")
 		}
-		rc, err := f.Open()
+		to := dest
+		if name != coreFiles[0] {
+			to = filepath.Join(filepath.Dir(dest), name)
+		}
+		err = writeExec(to, io.LimitReader(f, 256<<20))
+		f.Close()
 		if err != nil {
 			return err
 		}
-		defer rc.Close()
-		return writeExec(dest, io.LimitReader(rc, 256<<20))
 	}
-	return errors.New("no xray binary in the archive")
+	return nil
 }
 
 func copyFile(src, dest string) error {

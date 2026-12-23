@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package netsetup steers traffic that the router sends into the container
 // through Xray's TUN. Only packets that arrive on the LAN interface are
 // steered; Xray's own connections start in the container and keep using the

@@ -165,6 +165,10 @@ type Settings struct {
 	ProxyEnabled bool `json:"proxyEnabled"` // mixed socks/http inbound
 	ProxyPort    int  `json:"proxyPort"`
 
+	// Mode of the desktop app: "tun", "proxy" (system proxy) or "both".
+	// Empty on a router.
+	Mode string `json:"mode,omitempty"`
+
 	MTU       int    `json:"mtu"`
 	LogLevel  string `json:"logLevel"`
 	AccessLog bool   `json:"accessLog"`

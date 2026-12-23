@@ -48,6 +48,7 @@ func (e Env) SetBin(bin string) { e.bin.Store(&bin) }
 
 func (e Env) cmd(ctx context.Context, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, e.Bin(), args...)
+	ownGroup(c)
 	c.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+e.AssetDir)
 	return c
 }
@@ -186,7 +187,14 @@ const stableAfter = time.Minute
 
 // retryDelay grows from 3 to 30 s: a crash loop on a router should not eat
 // its CPU, but the LAN has no internet until Xray is back.
+// On a PC the first retry is at once: until then its traffic goes past the VPN.
 func retryDelay(fails int) time.Duration {
+	if Desktop != nil {
+		if fails == 0 {
+			return 100 * time.Millisecond
+		}
+		fails--
+	}
 	return min(30*time.Second, 3*time.Second<<min(fails, 5))
 }
 
@@ -233,6 +241,12 @@ func (m *Manager) setErr(s string) {
 
 func (m *Manager) startLocked(gen int) error {
 	cmd := m.env.cmdConfig(context.Background(), m.cfg, "run")
+	if Desktop != nil && bytes.Contains(m.cfg, []byte(`"`+DesktopTunName+`"`)) {
+		// Xray raises the TUN a moment before it stops asking Windows for its
+		// server's address. Asked in between, Windows sends the question into
+		// the TUN, which waits for that very address: no names for 12 s.
+		cmd.Env = append(cmd.Env, "GODEBUG=netdns=go")
+	}
 	out := &lineWriter{add: m.Logs.Add}
 	cmd.Stdout = out
 	cmd.Stderr = out
@@ -295,10 +309,13 @@ func (m *Manager) stopLocked() {
 	}
 	cmd, done := m.cmd, m.done
 	m.cmd = nil
-	_ = cmd.Process.Signal(os.Interrupt)
+	if interrupt(cmd.Process) != nil {
+		_ = cmd.Process.Kill()
+	}
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
+		m.Logs.Add("[w-vpn] Xray did not stop in 5 s and was ended by force")
 		_ = cmd.Process.Kill()
 		<-done
 	}

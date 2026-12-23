@@ -30,6 +30,12 @@ func TestDelay(ctx context.Context, env Env, st *store.State, srv *store.Server)
 	if err != nil {
 		return -1, err
 	}
+	if Desktop != nil {
+		iface, dns := Desktop.Uplink()
+		if cfg, err = bindToUplink(cfg, iface, dns); err != nil {
+			return -1, err
+		}
+	}
 	timeout := time.Duration(st.Settings.TestTimeout) * time.Second
 	if timeout <= 0 {
 		timeout = 10 * time.Second

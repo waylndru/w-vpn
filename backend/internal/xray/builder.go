@@ -9,9 +9,11 @@ import (
 )
 
 const (
-	TunName     = "xray0"
-	TunGateway  = "198.18.0.1/30"
-	MetricsAddr = "127.0.0.1:11111"
+	TunName = "xray0"
+	// DesktopTunName is the adapter as Windows shows it.
+	DesktopTunName = "w-vpn"
+	TunGateway     = "198.18.0.1/30"
+	MetricsAddr    = "127.0.0.1:11111"
 	// APIAddr is Xray's gRPC API, added only to configs with a balancer:
 	// it tells which server each balancer picked (xray api bi).
 	APIAddr = "127.0.0.1:11112"
@@ -76,6 +78,7 @@ func BuildTest(st *store.State, srv *store.Server, port int) ([]byte, error) {
 
 func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) ([]byte, error) {
 	var cfg obj
+	dnsServer := st.Settings.DNSEnabled && Desktop == nil // for a LAN
 	switch srv.Kind {
 	case store.KindLink:
 		var ob obj
@@ -110,7 +113,7 @@ func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) (
 		if cfg == nil {
 			return nil, errors.New("server config is empty")
 		}
-		sniff, err := adoptJSON(cfg, st.Settings.DNSEnabled)
+		sniff, err := adoptJSON(cfg, dnsServer)
 		if err != nil {
 			return nil, err
 		}
@@ -119,7 +122,7 @@ func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) (
 		return nil, errors.New("unknown server kind")
 	}
 
-	if st.Settings.DNSEnabled {
+	if dnsServer {
 		addDNSPath(cfg)
 	}
 	cfg["log"] = logSection(&st.Settings)
@@ -135,18 +138,24 @@ func build(st *store.State, srv *store.Server, inbounds func(sniff any) []any) (
 	return json.MarshalIndent(cfg, "", "  ")
 }
 
+func tunMTU(st *store.State) int {
+	if st.Settings.MTU <= 0 {
+		return 1500
+	}
+	return st.Settings.MTU
+}
+
 func inboundsFor(st *store.State) func(sniff any) []any {
 	return func(sniff any) []any {
 		if sniff == nil {
 			sniff = defaultSniffing
 		}
-		mtu := st.Settings.MTU
-		if mtu <= 0 {
-			mtu = 1500
+		if Desktop != nil {
+			return desktopInbounds(st, sniff)
 		}
 		in := []any{obj{
 			"tag": tagTun, "protocol": "tun", "port": 0,
-			"settings": obj{"name": TunName, "mtu": mtu, "gateway": []string{TunGateway}},
+			"settings": obj{"name": TunName, "mtu": tunMTU(st), "gateway": []string{TunGateway}},
 			"sniffing": sniff,
 		}}
 		if st.Settings.ProxyEnabled {

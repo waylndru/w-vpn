@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
+	"github.com/waylndru/w-vpn-mikrotik/internal/xray"
 )
 
 type backup struct {
@@ -36,8 +37,18 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	store.MigrateSubs(b.Version, b.Subscriptions)
 	err := s.store.Update(func(st *store.State) error {
-		hwid := st.Settings.HWID
+		old := st.Settings
+		hwid := old.HWID
 		st.Settings = b.Settings
+		if xray.Desktop != nil {
+			// a router's backup brings its servers, not its identity: to the
+			// panel the PC is another device
+			st.Settings.HWID, st.Settings.DeviceOS = old.HWID, old.DeviceOS
+			st.Settings.OSVersion, st.Settings.DeviceModel = old.OSVersion, old.DeviceModel
+			st.Settings.Mode, st.Settings.ProxyPort = old.Mode, old.ProxyPort
+		} else {
+			st.Settings.Mode = ""
+		}
 		if st.Settings.HWID == "" {
 			st.Settings.HWID = hwid
 		}

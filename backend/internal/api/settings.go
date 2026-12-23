@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
+	"github.com/waylndru/w-vpn-mikrotik/internal/xray"
 )
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +36,12 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.AutoTestMinutes < 1 || in.AutoTestMinutes > 1440 {
 		writeErr(w, http.StatusBadRequest, "background tests run every 1 to 1440 minutes")
+		return
+	}
+	if xray.Desktop == nil {
+		in.Mode = ""
+	} else if !slices.Contains([]string{xray.ModeTun, xray.ModeProxy, xray.ModeBoth}, in.Mode) {
+		writeErr(w, http.StatusBadRequest, "mode must be tun, proxy or both")
 		return
 	}
 	err := s.change(func(st *store.State) error {

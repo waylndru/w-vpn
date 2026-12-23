@@ -11,6 +11,9 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
 - `backend/internal/xray`: config builder, supervisor (`process.go`), log buffer, delay tests, Xray versions.
 - `backend/internal/store`: the state, one JSON file. `sub`, `links`: subscriptions and share links.
   `netsetup`: ip rules and the kill switch. `fsx`: file writes that survive a power cut.
+- Windows app (in progress, no window yet): `main_windows.go` (commands, wiring), `internal/desktop` (service, system
+  proxy, folders, uplink), `internal/xray/desktop.go` (its inbounds). `xray.Desktop` is nil on a router. The app and
+  the routers are independent. Ideas for later: `docs/windows-app-ideas.md`.
 - `web/src`: `pages`, `components`, `lib` (`status.svelte.js` is the one status poll of the app).
 
 ## Rules that are easy to break
@@ -30,6 +33,8 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
 ## Working
 
 - `./dev-go.sh go vet ./...`, `./dev-go.sh gofmt -l .`, `./dev-go.sh go test ./internal/<changed>`.
+- The Windows part is compiled only with `./dev-go.sh env GOOS=windows go vet ./...`; `./build-windows.sh <version>`
+  makes the archive in `out/`.
 - `./dev-node.sh npm run check`, `./dev-node.sh npm run build`.
 - During development test only what changed. The full set runs in CI on a release tag.
 - Test build: `docker build --build-arg VERSION=x.y.z-test -t w-vpn:test .`, run with `--cap-add NET_ADMIN

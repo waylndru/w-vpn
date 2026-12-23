@@ -1,16 +1,15 @@
+//go:build !windows
+
 package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -21,15 +20,6 @@ import (
 	"github.com/waylndru/w-vpn-mikrotik/internal/webui"
 	"github.com/waylndru/w-vpn-mikrotik/internal/xray"
 )
-
-var version = "dev"
-
-func env(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
-}
 
 func main() {
 	dataDir := env("WVPN_DATA", "/data")
@@ -84,94 +74,6 @@ func main() {
 	mgr.Stop()
 }
 
-// defaults fills what a fresh or older state lacks.
-func defaults(s *store.State) {
-	if s.Auth.PasswordHash == "" {
-		user := env("WVPN_USER", "admin")
-		pass := env("WVPN_PASSWORD", "admin")
-		hash, err := api.HashPassword(pass)
-		if err != nil {
-			log.Fatal(err)
-		}
-		s.Auth = store.Auth{Username: user, PasswordHash: hash, Secret: randHex(16),
-			Default: os.Getenv("WVPN_PASSWORD") == ""}
-	}
-	cfg := &s.Settings
-	cfg.UserAgent = api.OwnUserAgent(cfg.UserAgent, version)
-	if cfg.HWID == "" {
-		cfg.HWID = randHex(8)
-		cfg.SendHWID = true
-	}
-	if cfg.DeviceOS == "" {
-		cfg.DeviceOS = "Linux"
-	}
-	if cfg.OSVersion == "" {
-		if b, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
-			cfg.OSVersion = strings.TrimSpace(string(b))
-		}
-	}
-	if cfg.DeviceModel == "" {
-		cfg.DeviceModel = "MikroTik"
-	}
-	if cfg.DNSPort == 0 {
-		cfg.DNSPort = 53
-	}
-	if cfg.ProxyPort == 0 {
-		cfg.ProxyPort = 10808
-	}
-	if cfg.MTU == 0 {
-		cfg.MTU = 1500
-	}
-	if cfg.LogLevel == "" {
-		cfg.LogLevel = "warning"
-	}
-	if len(cfg.LinkRouting) == 0 {
-		cfg.LinkRouting = []byte(xray.DefaultLinkRouting)
-	}
-	if len(cfg.LinkDNS) == 0 {
-		cfg.LinkDNS = []byte(xray.DefaultLinkDNS)
-	}
-	if cfg.TestURL == "" {
-		cfg.TestURL = "https://www.gstatic.com/generate_204"
-	}
-	if cfg.TestTimeout == 0 {
-		cfg.TestTimeout = 10
-	}
-	if cfg.AutoTestMinutes <= 0 {
-		cfg.AutoTestMinutes = 1
-	}
-	if cfg.GeoIPURL == "" {
-		cfg.GeoIPURL = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat"
-	}
-	if cfg.GeoSiteURL == "" {
-		cfg.GeoSiteURL = "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat"
-	}
-}
-
-// seedGeo copies the geo files shipped in the image to the data volume the
-// first time, so later updates from the UI survive container upgrades.
-func seedGeo(dir, bundled string) {
-	_ = os.MkdirAll(dir, 0o755)
-	for _, name := range []string{"geoip.dat", "geosite.dat"} {
-		dst := filepath.Join(dir, name)
-		if _, err := os.Stat(dst); err == nil {
-			continue
-		}
-		in, err := os.Open(filepath.Join(bundled, name))
-		if err != nil {
-			continue
-		}
-		_, _ = fsx.Save(dst, 0o644, in, 1024)
-		in.Close()
-	}
-}
-
-func randHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
 // watchTun puts the route to the TUN back if it is gone while Xray runs (the
 // TUN went away and came back, or attaching after a start failed), so a
 // missing route does not leave the LAN behind the kill switch.
@@ -191,5 +93,23 @@ func watchTun(ctx context.Context, mgr *xray.Manager, ns *netsetup.Setup, logs *
 		if err := ns.AttachTun(); err == nil {
 			mgr.ClearNetErr()
 		}
+	}
+}
+
+// seedGeo copies the geo files shipped in the image to the data volume the
+// first time, so later updates from the UI survive container upgrades.
+func seedGeo(dir, bundled string) {
+	_ = os.MkdirAll(dir, 0o755)
+	for _, name := range []string{"geoip.dat", "geosite.dat"} {
+		dst := filepath.Join(dir, name)
+		if _, err := os.Stat(dst); err == nil {
+			continue
+		}
+		in, err := os.Open(filepath.Join(bundled, name))
+		if err != nil {
+			continue
+		}
+		_, _ = fsx.Save(dst, 0o644, in, 1024)
+		in.Close()
 	}
 }
