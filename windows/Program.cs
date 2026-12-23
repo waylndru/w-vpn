@@ -17,22 +17,22 @@ public static class Program
     public static event Action? MustQuit;
 
     const string TakeOver = "--takeover=";
-    /// <summary>The version of the copy that handed over to this one, if one did.</summary>
-    public static string? TookOverFrom { get; private set; }
+    /// <summary>The service's version another copy handed over to this one for, null if none did.</summary>
+    public static string? TookOverFor { get; private set; }
 
     static EventWaitHandle? show, quit;
 
     [STAThread]
     public static void Main(string[] args)
     {
-        TookOverFrom = args.FirstOrDefault(a => a.StartsWith(TakeOver))?[TakeOver.Length..];
+        TookOverFor = args.FirstOrDefault(a => a.StartsWith(TakeOver))?[TakeOver.Length..];
         if (OperatingSystem.IsWindows())
         {
             show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName, out var first);
             quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitName);
             if (!first)
             {
-                if (Installed.IsThis && TookOverFrom == null)
+                if (Installed.IsThis && TookOverFor == null)
                 {
                     show.Set();
                     return;
@@ -94,9 +94,9 @@ public static class Program
         FontFallbacks = [new FontFallback { FontFamily = new FontFamily("avares://w-vpn/Assets/Fonts#Twemoji Mozilla"), UnicodeRange = UnicodeRange.Parse("U+1F1E6-1F1FF") }],
     });
 
-    public static bool StartInstalled(bool tray)
+    public static bool StartInstalled(string service, bool tray)
     {
-        try { return Process.Start(new ProcessStartInfo(Installed.WindowExe, TakeOver + ViewModels.Shell.Version + (tray ? " --tray" : "")) { UseShellExecute = false }) != null; }
+        try { return Process.Start(new ProcessStartInfo(Installed.WindowExe, TakeOver + service + (tray ? " --tray" : "")) { UseShellExecute = false }) != null; }
         catch (Exception e) // whatever it is, the window has to go on
         {
             Note("starting the installed copy: " + e.Message);

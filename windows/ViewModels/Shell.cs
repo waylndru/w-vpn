@@ -109,7 +109,7 @@ public sealed partial class Shell : ObservableObject
     public string ServiceButton => Installed.HasService ? L.T("Start the service", "Запустить службу") : L.T("Install", "Установить");
 
     /// <summary>Set by the app: hands over to the installed copy, true if there is one to hand over to.</summary>
-    public Func<Task<bool>>? HandOver { get; set; }
+    public Func<string, Task<bool>>? HandOver { get; set; }
     /// <summary>Whether the window is on the screen; in the tray only the state is asked for.</summary>
     public bool Visible { get; set; }
 
@@ -219,7 +219,7 @@ public sealed partial class Shell : ObservableObject
         OtherVersion = !Installed.IsThis && mine != "" && System.Version != mine
             ? L.T($"Version {System.Version} is installed, this is {mine}.", $"Установлена версия {System.Version}, а это {mine}.") : "";
         // the files were updated under a running window: the new one takes over
-        if (Installed.IsThis && System.Version != mine && HandOver != null && await HandOver()) return;
+        if (Installed.IsThis && System.Version != mine && HandOver != null && await HandOver(System.Version)) return;
         await Servers.Load();
         await Subscriptions.Load();
         await Settings.Load();
@@ -286,7 +286,7 @@ public sealed partial class Shell : ObservableObject
         if (Installing) return;
         Installing = true;
         var ok = await Installed.Install();
-        if (ok && !Installed.IsThis && HandOver != null && await HandOver()) return;
+        if (ok && !Installed.IsThis && HandOver != null && await HandOver("")) return;
         downSince = default;
         await Poll();
         Installing = false;

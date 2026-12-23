@@ -139,15 +139,16 @@ public partial class App : Application
 
     /// <summary>
     /// The installed copy takes over: after installing from an unpacked archive and after an update of the files.
-    /// If the last time brought no other version, the files do not match the service, and trying again is no use.
+    /// service is the service's version that called for it, "" after installing. If this copy was started for the
+    /// same one and still differs from it, the files do not match the service, and trying again is no use.
     /// </summary>
-    async Task<bool> HandOver()
+    async Task<bool> HandOver(string service)
     {
-        if (handing || Program.TookOverFrom == Shell.Version) return false;
+        if (handing || service != "" && Program.TookOverFor == service) return false;
         handing = true;
         var tray = window == null;
         // Windows checks a program it has not seen before for some seconds: not on the window's thread
-        handing = await Task.Run(() => Program.StartInstalled(tray));
+        handing = await Task.Run(() => Program.StartInstalled(service, tray));
         if (!handing) return false;
         Quit();
         return true;
