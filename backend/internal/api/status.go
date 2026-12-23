@@ -26,6 +26,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		pid = xst.Pid
 	}
 	writeJSON(w, map[string]any{
+		"version":     s.Version, // an open window sees that the app was updated
 		"enabled":     st.Enabled,
 		"guarded":     s.Guard != nil && xray.Guarded(&st), // the kill switch is up
 		"xray":        xst,

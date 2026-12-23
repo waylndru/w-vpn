@@ -157,8 +157,10 @@ public sealed partial class Shell : ObservableObject
         try
         {
             var back = downSince != default;
-            Show(await Api.Get("status", Json.Default.Status));
-            if (!seen || back)
+            var st = await Api.Get("status", Json.Default.Status);
+            Show(st);
+            // an update may restart the service between two polls
+            if (!seen || back || System != null && st.Version != null && st.Version != System.Version)
             {
                 seen = true;
                 await Reload();

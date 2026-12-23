@@ -4,7 +4,7 @@ namespace WVpn.Core;
 
 // What the service answers; only the fields the window shows.
 
-public record Status(bool Enabled, bool Guarded, XrayStatus Xray, Server? Selected, Traffic? Traffic);
+public record Status(string? Version, bool Enabled, bool Guarded, XrayStatus Xray, Server? Selected, Traffic? Traffic);
 public record XrayStatus(bool Running, long StartedAt, string? LastError);
 public record Traffic(Counter? Total);
 public record Counter(long Up, long Down, long UpRate, long DownRate);

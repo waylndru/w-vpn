@@ -108,7 +108,7 @@ sealed class Fake : HttpMessageHandler
 
     string Status() => new JsonObject
     {
-        ["enabled"] = On, ["guarded"] = On, ["selected"] = Empty ? null : Server(0),
+        ["version"] = "0.6.0", ["enabled"] = On, ["guarded"] = On, ["selected"] = Empty ? null : Server(0),
         ["xray"] = new JsonObject { ["running"] = On && Up, ["startedAt"] = Now / 1000 - 8130, ["lastError"] = Error },
         ["traffic"] = new JsonObject { ["total"] = new JsonObject { ["up"] = 81_000_000, ["down"] = 2_410_000_000, ["upRate"] = 210_000, ["downRate"] = 5_400_000 } },
     }.ToJsonString();
