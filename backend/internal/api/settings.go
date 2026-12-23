@@ -39,7 +39,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if xray.Desktop == nil {
-		in.Mode = ""
+		in.Mode, in.KillSwitch = "", false
 	} else if !slices.Contains([]string{xray.ModeTun, xray.ModeProxy, xray.ModeBoth}, in.Mode) {
 		writeErr(w, http.StatusBadRequest, "mode must be tun, proxy or both")
 		return

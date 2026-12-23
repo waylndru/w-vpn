@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -22,15 +23,15 @@ import (
 	"github.com/waylndru/w-vpn-mikrotik/internal/xray"
 )
 
-// The Windows app without its window yet: a service with the same API as on a
-// router, on this PC's loopback only.
+// The service of the Windows app: the same API as on a router, for the app's
+// window over a pipe and for a browser on this PC's loopback.
 const listenAddr = "127.0.0.1:17880"
 
 const usage = `w-vpn %s
 
-  w-vpn install     install or update the service and start it
-  w-vpn uninstall   stop and remove the service; settings are kept
-  w-vpn run         run in this window instead of the service (Ctrl+C stops)
+  w-vpn-service install     install or update the app and start its service
+  w-vpn-service uninstall   stop and remove the service; settings are kept
+  w-vpn-service run         run here instead of the service (Ctrl+C stops)
 
 All of them need a terminal opened as administrator.
 `
@@ -80,6 +81,9 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
+		if len(os.Args) > 2 && os.Args[2] == "--window" { // started by the app's window: nobody sees the line above
+			desktop.ShowError(err.Error())
+		}
 		os.Exit(1)
 	}
 }
@@ -199,13 +203,33 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 	mgr := xray.NewManager(xenv, logs)
 	ns := &netsetup.Setup{TunName: xray.DesktopTunName, Log: logs.Add}
 	srv := api.New(version, st, xenv, cores, mgr, ns, logs, webui.FS())
+	guard := &desktop.KillSwitch{TUN: netip.MustParsePrefix(xray.TunGateway).Addr(), LAN: xray.LanPrefixes()}
+	srv.Guard = func(on bool) error { return guard.Set(on, xenv.Bin(), self) }
+	// names are found by Windows, through the VPN. While the VPN is down behind
+	// the kill switch its DNS service is blocked, and we still have to find the
+	// subscription's address: then we ask the DNS server ourselves. Not always,
+	// since Xray's TUN lets nobody else ask past it.
+	http.DefaultTransport.(*http.Transport).DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		d := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+		if s := st.Get(); xray.Guarded(&s) && !mgr.Status().Running {
+			d.Resolver = &net.Resolver{PreferGo: true}
+		}
+		return d.DialContext(ctx, network, addr)
+	}
+	pipe, err := desktop.ListenPipe()
+	if err != nil {
+		return fmt.Errorf("pipe for the window: %w", err)
+	}
+	defer pipe.Close()
 
 	// not ctx: the proxy goes back before Xray, which serves it, stops
 	pctx, stopProxy := context.WithCancel(context.Background())
 	defer stopProxy()
 	keeper := &desktop.ProxyKeeper{Service: service, Log: logs.Add, Want: func() string {
 		s := st.Get()
-		if _, proxy := xray.ModeOf(&s.Settings); !proxy || !s.Enabled || !mgr.Status().Running {
+		// with the kill switch the proxy stays when Xray is down, so that
+		// browsers get nothing rather than the direct internet
+		if _, proxy := xray.ModeOf(&s.Settings); !proxy || !s.Enabled || (!mgr.Status().Running && !s.Settings.KillSwitch) {
 			return ""
 		}
 		return net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Settings.ProxyPort))
@@ -218,8 +242,10 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 
 	srv.Start(ctx)
 	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	failed := make(chan error, 1)
+	local := &http.Server{Handler: srv.WithWebLink(srv.LocalHandler(), "http://"+listenAddr), ReadHeaderTimeout: 10 * time.Second}
+	failed := make(chan error, 2)
 	go func() { failed <- hs.Serve(ln) }()
+	go func() { failed <- local.Serve(pipe) }()
 	logs.Add("[w-vpn] API on " + listenAddr)
 	fmt.Fprintln(out, "w-vpn runs. Open http://"+listenAddr+"   Ctrl+C stops it.")
 	if out != io.Discard {
@@ -237,5 +263,7 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = hs.Shutdown(sctx)
+	_ = local.Close()
+	_ = guard.Set(false)
 	return err
 }

@@ -126,3 +126,13 @@ func hasIPv4Gateway(a *windows.IpAdapterAddresses) bool {
 	}
 	return false
 }
+
+// ShowError is for errors of a program without a terminal.
+func ShowError(text string) {
+	t, err := windows.UTF16PtrFromString(text)
+	if err != nil {
+		return
+	}
+	title, _ := windows.UTF16PtrFromString("w-vpn")
+	_, _ = windows.MessageBox(0, t, title, windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
+}

@@ -1,0 +1,62 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="WVpn.App" Name="w-vpn" RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="AppFont">avares://w-vpn/Assets/Fonts#Onest</FontFamily>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Text" Color="#eef3fa" />
+          <SolidColorBrush x:Key="Muted" Color="#9dadc4" />
+          <SolidColorBrush x:Key="Accent" Color="#4aa3ea" />
+          <SolidColorBrush x:Key="OnAccent" Color="#041631" />
+          <SolidColorBrush x:Key="Good" Color="#5ee39a" />
+          <SolidColorBrush x:Key="Warn" Color="#f2c14e" />
+          <SolidColorBrush x:Key="Bad" Color="#ff7b7b" />
+          <SolidColorBrush x:Key="Up" Color="#b9a2ff" />
+          <SolidColorBrush x:Key="Line" Color="#17ffffff" />
+          <SolidColorBrush x:Key="Well" Color="#3d000000" />
+          <SolidColorBrush x:Key="Raised" Color="#14ffffff" />
+          <SolidColorBrush x:Key="RaisedMore" Color="#22ffffff" />
+          <SolidColorBrush x:Key="Veil" Color="#99020610" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Text" Color="#0c1a2e" />
+          <SolidColorBrush x:Key="Muted" Color="#52647c" />
+          <SolidColorBrush x:Key="Accent" Color="#1f6fd1" />
+          <SolidColorBrush x:Key="OnAccent" Color="#ffffff" />
+          <SolidColorBrush x:Key="Good" Color="#128040" />
+          <SolidColorBrush x:Key="Warn" Color="#93600f" />
+          <SolidColorBrush x:Key="Bad" Color="#c93030" />
+          <SolidColorBrush x:Key="Up" Color="#7b5ce0" />
+          <SolidColorBrush x:Key="Line" Color="#1a102a54" />
+          <SolidColorBrush x:Key="Well" Color="#12102a54" />
+          <SolidColorBrush x:Key="Raised" Color="#a6ffffff" />
+          <SolidColorBrush x:Key="RaisedMore" Color="#e6ffffff" />
+          <SolidColorBrush x:Key="Veil" Color="#59101e36" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <!-- stroke icons on a 24 px grid, the same as in the web interface -->
+      <StreamGeometry x:Key="IconPower">M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0</StreamGeometry>
+      <StreamGeometry x:Key="IconServers">M4 6h16M4 12h16M4 18h10</StreamGeometry>
+      <StreamGeometry x:Key="IconSubs">M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z</StreamGeometry>
+      <StreamGeometry x:Key="IconLogs">M5 4h14v16H5zM8 8h8M8 12h8M8 16h5</StreamGeometry>
+      <StreamGeometry x:Key="IconSettings">M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0.01 0zM9 14.8a2.2 2.2 0 1 0 0.01 0z</StreamGeometry>
+      <StreamGeometry x:Key="IconChevron">M6 9l6 6 6-6</StreamGeometry>
+      <StreamGeometry x:Key="IconMore">M5 12h.01M12 12h.01M19 12h.01</StreamGeometry>
+      <StreamGeometry x:Key="IconDown">M12 5v14M6 13l6 6 6-6</StreamGeometry>
+      <StreamGeometry x:Key="IconUp">M12 19V5M6 11l6-6 6 6</StreamGeometry>
+      <StreamGeometry x:Key="IconPlus">M12 5v14M5 12h14</StreamGeometry>
+      <StreamGeometry x:Key="IconPulse">M3 12h4l2.5-6 5 12 2.5-6h4</StreamGeometry>
+      <StreamGeometry x:Key="IconShield">M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6zM12 9v4M12 16h.01</StreamGeometry>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme DensityStyle="Compact">
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#4aa3ea" RegionColor="#0b1626" ErrorText="#ff7b7b" />
+        <ColorPaletteResources x:Key="Light" Accent="#1f6fd1" RegionColor="#f6f9fe" ErrorText="#c93030" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://w-vpn/Views/Styles.axaml" />
+  </Application.Styles>
+</Application>

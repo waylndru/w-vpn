@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -21,7 +23,12 @@ const (
 )
 
 // Files are what the app consists of, relative to its folder.
-var Files = []string{"w-vpn.exe", `xray\xray.exe`, `xray\wintun.dll`}
+var Files = []string{serviceExe, windowExe, `xray\xray.exe`, `xray\wintun.dll`}
+
+const (
+	serviceExe = "w-vpn-service.exe"
+	windowExe  = "w-vpn.exe"
+)
 
 // RunService runs app until Windows stops the service or app returns.
 func RunService(app func(context.Context) error) error {
@@ -68,7 +75,7 @@ func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- sv
 // Install copies the app from src to dir and makes it a service that starts
 // with Windows; a version already there is replaced. prepare runs while the
 // service is stopped.
-func Install(src, dir string, prepare func() error) error {
+func Install(src, dir string, prepare func() error) (err error) {
 	for _, f := range Files {
 		if _, err := os.Stat(filepath.Join(src, f)); err != nil {
 			return fmt.Errorf("%s is missing: unpack the whole archive first", f)
@@ -86,6 +93,11 @@ func Install(src, dir string, prepare func() error) error {
 		if err := stop(s); err != nil {
 			return err
 		}
+		defer func() {
+			if err != nil {
+				_ = s.Start() // a failed update must not leave the PC without its VPN
+			}
+		}()
 	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return err
 	}
@@ -99,8 +111,18 @@ func Install(src, dir string, prepare func() error) error {
 	if err := prepare(); err != nil {
 		return err
 	}
-	if !exists {
-		s, err = m.CreateService(ServiceName, filepath.Join(dir, Files[0]), mgr.Config{
+	bin := filepath.Join(dir, serviceExe)
+	if exists {
+		c, err := s.Config()
+		if err != nil {
+			return err
+		}
+		c.BinaryPathName = `"` + bin + `" ` + ServiceArg // it was w-vpn.exe before there was a window
+		if err := s.UpdateConfig(c); err != nil {
+			return err
+		}
+	} else {
+		s, err = m.CreateService(ServiceName, bin, mgr.Config{
 			DisplayName: "w-vpn",
 			Description: "VPN client built on Xray-core.",
 			StartType:   mgr.StartAutomatic,
@@ -115,6 +137,9 @@ func Install(src, dir string, prepare func() error) error {
 		return err
 	}
 	_ = s.SetRecoveryActionsOnNonCrashFailures(true)
+	if err := addShortcut(filepath.Join(dir, windowExe)); err != nil {
+		fmt.Fprintln(os.Stderr, "no shortcut in the Start menu:", err)
+	}
 	for try := 0; ; try++ {
 		// locked for a moment while Windows works on its list of services
 		err := s.Start()
@@ -143,7 +168,31 @@ func Uninstall() error {
 	if err := stop(s); err != nil {
 		return err
 	}
+	if p, err := shortcutPath(); err == nil {
+		_ = os.Remove(p)
+	}
 	return s.Delete()
+}
+
+func shortcutPath() (string, error) {
+	d, err := windows.KnownFolderPath(windows.FOLDERID_CommonPrograms, 0)
+	return filepath.Join(d, "w-vpn.lnk"), err
+}
+
+// addShortcut puts the window into the Start menu of all users.
+func addShortcut(target string) error {
+	p, err := shortcutPath()
+	if err != nil {
+		return err
+	}
+	c := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+		"$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:WVPN_LNK); $s.TargetPath = $env:WVPN_EXE; $s.Save()")
+	c.Env = append(os.Environ(), "WVPN_LNK="+p, "WVPN_EXE="+target)
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func stop(s *mgr.Service) error {
@@ -189,10 +238,22 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
+	// a window that is open keeps running from the old file under another name;
+	// what still runs stays until a later update
+	left, _ := filepath.Glob(dst + ".old*")
+	for _, f := range left {
+		_ = os.Remove(f)
+	}
+	old := fmt.Sprintf("%s.old%d", dst, time.Now().UnixNano())
 	// the process of a service just stopped may hold its file a moment more
 	for range 25 {
+		moved := os.Rename(dst, old) == nil
 		if err = os.Rename(tmp, dst); err == nil {
+			_ = os.Remove(old)
 			return nil
+		}
+		if moved {
+			_ = os.Rename(old, dst)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

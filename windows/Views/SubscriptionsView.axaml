@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WVpn.ViewModels" xmlns:c="using:WVpn.Controls" xmlns:l="using:WVpn.Core"
+             x:Class="WVpn.Views.SubscriptionsView" x:DataType="vm:SubscriptionsPage">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="4,0,0,14">
+      <TextBlock Classes="h1" Text="{x:Static l:L.Subscriptions}" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Classes="primary" Command="{Binding AddCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="8"><Viewbox Width="16" Height="16"><Path Classes="icon" Data="{StaticResource IconPlus}" /></Viewbox><TextBlock Text="{x:Static l:L.Add}" /></StackPanel>
+      </Button>
+    </Grid>
+    <Panel>
+      <StackPanel IsVisible="{Binding IsEmpty}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" MaxWidth="360">
+        <TextBlock Classes="h2" HorizontalAlignment="Center" Text="{x:Static l:L.NoSubs}" />
+        <TextBlock Classes="muted" TextAlignment="Center" TextWrapping="Wrap" Text="{x:Static l:L.NoSubsHint}" />
+      </StackPanel>
+      <ScrollViewer>
+        <ItemsControl ItemsSource="{Binding Cards}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:SubscriptionCard">
+              <c:Glass Margin="0,0,0,12">
+                <StackPanel Margin="18,16" Spacing="8">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                      <TextBlock Classes="h2" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="small muted" Text="{Binding Facts}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                      <Button Content="{x:Static l:L.Support}" Command="{Binding SupportCommand}" IsVisible="{Binding HasSupport}" />
+                      <Button Content="{x:Static l:L.Update}" Command="{Binding UpdateCommand}" IsEnabled="{Binding !Updating}" />
+                      <Button Content="{x:Static l:L.Edit}" Command="{Binding EditCommand}" />
+                      <Button Classes="danger" Content="{x:Static l:L.Delete}" Command="{Binding DeleteCommand}" />
+                    </StackPanel>
+                  </Grid>
+                  <ProgressBar Value="{Binding Used}" IsVisible="{Binding HasLimit}" Height="6" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="small" Text="{Binding Usage}" />
+                    <TextBlock Grid.Column="1" Classes="small muted" Classes.bad="{Binding Expired}" Text="{Binding Expires}" />
+                  </Grid>
+                  <TextBlock Classes="small warn" Text="{Binding Error}" TextWrapping="Wrap" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <TextBlock Classes="small" Text="{Binding Announce}" TextWrapping="Wrap" IsVisible="{Binding Announce, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </c:Glass>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Panel>
+  </DockPanel>
+</UserControl>

@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
@@ -198,5 +200,64 @@ func TestStartsBeforeGeoFiles(t *testing.T) {
 	}
 	if s.mgr.Status().Pid != pid {
 		t.Error("Xray was restarted for files it does not use")
+	}
+}
+
+func TestKillSwitch(t *testing.T) {
+	s := testServer(t)
+	up := false
+	var broken error
+	s.Guard = func(on bool) error {
+		if on && !up && s.mgr.Status().Running {
+			t.Error("the block came after Xray had started")
+		}
+		if on && broken != nil {
+			return broken
+		}
+		up = on
+		return nil
+	}
+	_ = s.store.Update(func(st *store.State) error {
+		st.Settings.KillSwitch = true
+		st.Servers = []store.Server{link("a", "vless"), link("b", "BAD")}
+		return nil
+	})
+	call(s.handleSelect, "a", "")
+	if !up || !s.mgr.Status().Running {
+		t.Fatalf("on: block %v, Xray %v", up, s.mgr.Status().Running)
+	}
+	// the VPN is on but has nothing to run
+	_ = s.store.Update(func(st *store.State) error { st.SelectedID = "gone"; return nil })
+	_ = s.apply()
+	if !up || s.mgr.Status().Running {
+		t.Errorf("without a server: block %v, Xray %v", up, s.mgr.Status().Running)
+	}
+	call(s.handleConnect, "", `{"enabled":false}`)
+	if up {
+		t.Error("the block stayed after the VPN was turned off")
+	}
+	broken = errors.New("no filters")
+	if w := call(s.handleSelect, "a", ""); w.Code == 200 || s.mgr.Status().Running {
+		t.Errorf("without a working block: HTTP %d, Xray %v", w.Code, s.mgr.Status().Running)
+	}
+}
+
+func TestWebLinkWorksOnce(t *testing.T) {
+	s := testServer(t)
+	s.ui = fstest.MapFS{}
+	key := s.enter.newKey()
+	enter := func(key string) int {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/enter?key="+key, nil))
+		return len(w.Result().Cookies())
+	}
+	if enter("") != 0 || enter("x") != 0 {
+		t.Error("let in without the key")
+	}
+	if enter(key) != 1 {
+		t.Error("the key does not work")
+	}
+	if enter(key) != 0 || enter("") != 0 {
+		t.Error("the key worked twice")
 	}
 }

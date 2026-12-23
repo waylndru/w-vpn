@@ -5,3 +5,5 @@ backend/internal/webui/dist/*
 *.tar
 .env
 out/
+windows/bin/
+windows/obj/

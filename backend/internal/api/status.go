@@ -27,6 +27,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"enabled":     st.Enabled,
+		"guarded":     s.Guard != nil && xray.Guarded(&st), // the kill switch is up
 		"xray":        xst,
 		"selected":    selected,
 		"traffic":     s.stats.snapshot(),

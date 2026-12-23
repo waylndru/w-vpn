@@ -37,6 +37,21 @@ func ModeOf(s *store.Settings) (tun, proxy bool) {
 	return true, false
 }
 
+// Guarded tells whether the kill switch has to be up. It is about the TUN: with
+// the system proxy alone, programs that ignore the proxy go direct by design.
+func Guarded(s *store.State) bool {
+	tun, _ := ModeOf(&s.Settings)
+	return s.Enabled && s.Settings.KillSwitch && tun
+}
+
+// LanPrefixes is lanRanges parsed.
+func LanPrefixes() (out []netip.Prefix) {
+	for _, c := range lanRanges {
+		out = append(out, netip.MustParsePrefix(c))
+	}
+	return out
+}
+
 // desktopDNS is what programs ask while the TUN is up. Being ordinary public
 // addresses, the queries follow the config's own rules like any traffic, so
 // templates need nothing added.
@@ -52,10 +67,7 @@ var lanRanges = []string{
 // tunRoutes is all of IPv4 but lanRanges. As every route is narrower than the
 // default one, they win whatever the interfaces' metrics are.
 var tunRoutes = func() []string {
-	var lan []netip.Prefix
-	for _, c := range lanRanges {
-		lan = append(lan, netip.MustParsePrefix(c))
-	}
+	lan := LanPrefixes()
 	var out []string
 	var split func(p netip.Prefix)
 	split = func(p netip.Prefix) {

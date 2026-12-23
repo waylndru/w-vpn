@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WVpn.ViewModels" xmlns:c="using:WVpn.Controls" xmlns:l="using:WVpn.Core"
+             x:Class="WVpn.Views.LogsView" x:DataType="vm:LogsPage">
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,220,Auto" ColumnSpacing="8" Margin="4,0,0,14">
+      <TextBlock Classes="h1" Text="{x:Static l:L.Logs}" VerticalAlignment="Center" />
+      <TextBox Grid.Column="1" Text="{Binding Filter}" PlaceholderText="{x:Static l:L.LogFilter}" />
+      <Button Grid.Column="2" Content="{x:Static l:L.Copy}" Click="CopyAll" />
+    </Grid>
+    <c:Glass Radius="18">
+      <Panel>
+        <ListBox Name="List" Classes="plain" ItemsSource="{Binding Lines}" Margin="0,8" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="vm:LogRow">
+              <Grid ColumnDefinitions="64,*" Margin="16,2">
+                <TextBlock Classes="small muted" Text="{Binding Time}" />
+                <SelectableTextBlock Grid.Column="1" FontSize="12.5" Text="{Binding Text}" TextWrapping="Wrap" Classes.bad="{Binding Bad}" Classes.warn="{Binding Warn}" Classes.own="{Binding Own}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+          <ListBox.Styles>
+            <Style Selector="SelectableTextBlock.bad"><Setter Property="Foreground" Value="{DynamicResource Bad}" /></Style>
+            <Style Selector="SelectableTextBlock.warn"><Setter Property="Foreground" Value="{DynamicResource Warn}" /></Style>
+            <Style Selector="SelectableTextBlock.own"><Setter Property="Foreground" Value="{DynamicResource Accent}" /></Style>
+          </ListBox.Styles>
+        </ListBox>
+        <TextBlock Classes="muted" Text="{x:Static l:L.LogEmpty}" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Panel>
+    </c:Glass>
+  </DockPanel>
+</UserControl>

@@ -1,0 +1,205 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using WVpn.Core;
+
+namespace WVpn.ViewModels;
+
+/// <summary>A line of the server list: a subscription's header or a server.</summary>
+public abstract partial class Row : ObservableObject;
+
+public sealed partial class GroupRow(ServersPage page, string id) : Row
+{
+    public string Id => id;
+    public override string ToString() => Name; // for a screen reader
+    [ObservableProperty] string name = "";
+    [ObservableProperty] int count;
+    [ObservableProperty] bool closed;
+    [ObservableProperty] bool testing;
+    partial void OnClosedChanged(bool value) => page.Arrange();
+    [RelayCommand] void Fold() => Closed = !Closed;
+    [RelayCommand] Task Test() => page.Test(page.Of(id));
+}
+
+public sealed partial class ServerRow(ServersPage page, string id) : Row
+{
+    public string Id => id;
+    public string SubId { get; set; } = "";
+    public string? Link { get; private set; }
+    [ObservableProperty] string name = "";
+    [ObservableProperty] string details = "";
+    [ObservableProperty] bool isSelected;
+    [ObservableProperty] bool isLive;
+    [ObservableProperty] bool testing;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DelayText), nameof(Good), nameof(Fair), nameof(Bad))] int delay;
+    [ObservableProperty] IReadOnlyList<int> history = [];
+
+    public string DelayText => Delay switch { 0 => "—", < 0 => L.T("no answer", "нет ответа"), _ => $"{Delay} {L.T("ms", "мс")}" };
+    public bool Good => Delay is > 0 and < 300;
+    public bool Fair => Delay is >= 300 and < 800;
+    public bool Bad => Delay is < 0 or >= 800;
+    public bool HasLink => !string.IsNullOrEmpty(Link);
+
+    public void Take(Server s)
+    {
+        (Name, SubId, Link, Testing, Delay) = (s.Name.Trim(), s.SubId ?? "", s.Link, s.Testing, s.Delay);
+        Details = string.Join(" · ", new[] { s.Protocol, s.Transport, s.Security }.Where(x => x is not (null or "" or "none")).Distinct());
+        if (!History.SequenceEqual(s.History ?? [])) History = s.History ?? [];
+    }
+
+    public bool Fits(string q) => Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) || Details.Contains(q, StringComparison.OrdinalIgnoreCase);
+
+    [RelayCommand] Task Test() => page.Test([this]);
+    [RelayCommand] void Rename() => page.Rename(this);
+    [RelayCommand] void Delete() => page.Delete(this);
+}
+
+public sealed partial class ServersPage(Shell shell) : ObservableObject
+{
+    public Shell Shell => shell;
+    /// <summary>What the list shows; changed in place, so it neither flickers nor loses its scroll position.</summary>
+    public ObservableCollection<Row> Rows { get; } = [];
+    [ObservableProperty] string search = "";
+    [ObservableProperty] bool isEmpty;
+    [ObservableProperty] bool nothingFound;
+
+    List<ServerRow> all = [];
+    readonly Dictionary<string, GroupRow> groups = [];
+    List<(string Id, string Name)> order = [];
+
+    partial void OnSearchChanged(string value) => Arrange();
+
+    public void Tick(int n)
+    {
+        // while a test runs every second; else now and then, for background tests
+        if (all.Any(s => s.Testing) || n % 8 == 0) _ = Quietly();
+    }
+
+    async Task Quietly()
+    {
+        try { await Load(); } catch (Exception e) when (e is ApiException or NoServiceException or TaskCanceledException) { }
+    }
+
+    bool loading;
+
+    public async Task Load()
+    {
+        if (loading) return;
+        loading = true;
+        try
+        {
+            var list = await shell.Api.Get("servers", Json.Default.ServerList);
+            var subs = await shell.Api.Get("subscriptions", Json.Default.SubscriptionList);
+            var known = all.ToDictionary(s => s.Id);
+            all = list.Servers.ConvertAll(s =>
+            {
+                var row = known.GetValueOrDefault(s.Id) ?? new ServerRow(this, s.Id);
+                row.Take(s);
+                return row;
+            });
+            order = subs.Subscriptions.ConvertAll(s => (s.Id, s.Name != "" ? s.Name : new Uri(s.Url).Host));
+            order.Add(("", L.T("Added by hand", "Добавлены вручную")));
+            Mark(list.SelectedId, shell.IsOn);
+            Arrange();
+        }
+        finally { loading = false; }
+    }
+
+    public void Mark(string? selected, bool live)
+    {
+        foreach (var s in all)
+        {
+            s.IsSelected = s.Id == selected;
+            s.IsLive = s.IsSelected && live;
+        }
+    }
+
+    public List<ServerRow> Of(string group) => all.FindAll(s => s.SubId == group);
+
+    public void Arrange()
+    {
+        var q = Search.Trim();
+        var want = new List<Row>();
+        foreach (var (id, name) in order)
+        {
+            var mine = Of(id);
+            var shown = q == "" ? mine : mine.FindAll(s => s.Fits(q));
+            if (shown.Count == 0) continue;
+            if (!groups.TryGetValue(id, out var g)) groups[id] = g = new GroupRow(this, id);
+            (g.Name, g.Count, g.Testing) = (name, mine.Count, mine.Any(s => s.Testing));
+            want.Add(g);
+            if (!g.Closed || q != "") want.AddRange(shown);
+        }
+        for (var i = 0; i < want.Count; i++)
+        {
+            if (i < Rows.Count && ReferenceEquals(Rows[i], want[i])) continue;
+            var at = Rows.IndexOf(want[i]);
+            if (at > i) Rows.Move(at, i);
+            else Rows.Insert(i, want[i]);
+        }
+        while (Rows.Count > want.Count) Rows.RemoveAt(Rows.Count - 1);
+        IsEmpty = all.Count == 0;
+        NothingFound = !IsEmpty && want.Count == 0;
+    }
+
+    public async Task Test(List<ServerRow> which)
+    {
+        if (which.Count == 0) return;
+        if (await shell.Try(() => shell.Api.Post("test", new IdsBody(which.ConvertAll(s => s.Id)), Json.Default.IdsBody)))
+            await Quietly();
+    }
+
+    [RelayCommand] Task TestAll() => Test(all);
+
+    [RelayCommand]
+    void Add() => shell.Dialog = NewAdd("");
+
+    public Dialog NewAdd(string text)
+    {
+        AddDialog d = null!;
+        d = new AddDialog
+        {
+            Title = L.AddTitle,
+            AcceptText = L.Add,
+            Text = text,
+            Accept = async () =>
+            {
+                if (d.Text.Trim() == "") throw new ApiException(L.T("Paste something first", "Сначала вставьте адрес или ссылку"));
+                var body = global::System.Text.Json.JsonSerializer.Serialize(new ImportBody(d.Text, d.Name.Trim()), Json.Default.ImportBody);
+                var r = await shell.Api.Post("import", body, Json.Default.AddResult);
+                await Quietly();
+                await shell.Subscriptions.Load();
+                if (string.IsNullOrEmpty(r.Error)) shell.Say(L.T("Added: ", "Добавлено: ") + Format.Servers(r.Added));
+                else shell.Say(L.T("Added, but it could not be loaded: ", "Добавлена, но не загрузилась: ") + r.Error, true);
+            },
+        };
+        return d;
+    }
+
+    public void Rename(ServerRow s)
+    {
+        NameDialog d = null!;
+        d = new NameDialog
+        {
+            Title = L.Rename, AcceptText = L.Save, Name = s.Name,
+            Accept = async () =>
+            {
+                await shell.Api.Put($"servers/{s.Id}", new RenameBody(d.Name.Trim()), Json.Default.RenameBody);
+                await Quietly();
+            },
+        };
+        shell.Dialog = d;
+    }
+
+    public void Delete(ServerRow s) => shell.Dialog = new ConfirmDialog
+    {
+        Title = L.T("Delete the server?", "Удалить сервер?"), AcceptText = L.Delete, Danger = true,
+        Text = s.SubId == "" ? s.Name : L.T($"{s.Name}. The next update of its subscription brings it back.",
+            $"{s.Name}. Следующее обновление подписки вернёт его."),
+        Accept = async () =>
+        {
+            await shell.Api.Delete($"servers/{s.Id}");
+            await Quietly();
+        },
+    };
+}

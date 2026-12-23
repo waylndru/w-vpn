@@ -46,8 +46,9 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 			st.Settings.HWID, st.Settings.DeviceOS = old.HWID, old.DeviceOS
 			st.Settings.OSVersion, st.Settings.DeviceModel = old.OSVersion, old.DeviceModel
 			st.Settings.Mode, st.Settings.ProxyPort = old.Mode, old.ProxyPort
+			st.Settings.KillSwitch = old.KillSwitch
 		} else {
-			st.Settings.Mode = ""
+			st.Settings.Mode, st.Settings.KillSwitch = "", false
 		}
 		if st.Settings.HWID == "" {
 			st.Settings.HWID = hwid

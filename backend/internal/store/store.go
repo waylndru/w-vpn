@@ -168,6 +168,9 @@ type Settings struct {
 	// Mode of the desktop app: "tun", "proxy" (system proxy) or "both".
 	// Empty on a router.
 	Mode string `json:"mode,omitempty"`
+	// KillSwitch, desktop only: while the VPN is on but down, programs get no
+	// internet instead of the direct one.
+	KillSwitch bool `json:"killSwitch,omitempty"`
 
 	MTU       int    `json:"mtu"`
 	LogLevel  string `json:"logLevel"`

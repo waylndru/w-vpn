@@ -1,6 +1,6 @@
 # Windows app: ideas for later
 
-Not part of the first versions. Nothing here is started; each idea needs its own design before any code.
+Not part of the first versions. Each idea needs its own design before any code. What is still to be tested is at the end.
 
 ## Choosing which apps go through the VPN
 
@@ -20,3 +20,12 @@ Copy or keep in step the servers and subscriptions of the app and of the routers
 - Open questions: a one-time copy or a lasting sync; which side wins when both changed; what happens to servers
   renamed by the user.
 - The HWID must not be copied: every device has its own.
+
+## Not tested yet
+
+Put off for now; to check before a public release.
+
+- Sleep and waking up with the VPN on, with and without the kill switch.
+- A change of network: Wi-Fi to cable, another Wi-Fi, no network for a while.
+- IPv6: the TUN carries only IPv4. Whether IPv6 traffic goes past the VPN without the kill switch, and whether the
+  kill switch stops it.

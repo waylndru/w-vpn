@@ -165,3 +165,20 @@ func TestRetryDelayDesktop(t *testing.T) {
 		}
 	}
 }
+
+func TestGuarded(t *testing.T) {
+	st := func(on, kill bool, mode string) *store.State {
+		return &store.State{Enabled: on, Settings: store.Settings{KillSwitch: kill, Mode: mode}}
+	}
+	for _, c := range []struct {
+		st   *store.State
+		want bool
+	}{
+		{st(true, true, ModeTun), true}, {st(true, true, ModeBoth), true}, {st(true, true, ModeProxy), false},
+		{st(false, true, ModeTun), false}, {st(true, false, ModeTun), false},
+	} {
+		if got := Guarded(c.st); got != c.want {
+			t.Errorf("%+v: %v", c.st.Settings, got)
+		}
+	}
+}

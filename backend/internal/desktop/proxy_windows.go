@@ -167,7 +167,18 @@ func (p *ProxyKeeper) sync(addr string) {
 	}
 }
 
-// sessions lists the sessions with a user at the screen.
+// signedIn tells a user who switched away or closed a remote desktop, whose
+// programs go on, from a session nobody has signed in to.
+func signedIn(session uint32) bool {
+	var tok windows.Token
+	if windows.WTSQueryUserToken(session, &tok) != nil {
+		return false
+	}
+	tok.Close()
+	return true
+}
+
+// sessions lists the sessions with a signed-in user.
 func (p *ProxyKeeper) sessions() []uint32 {
 	if !p.Service {
 		return []uint32{0}
@@ -180,7 +191,7 @@ func (p *ProxyKeeper) sessions() []uint32 {
 	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(list)))
 	var ids []uint32
 	for _, s := range unsafe.Slice(list, n) {
-		if s.State == windows.WTSActive && s.SessionID != 0 {
+		if s.SessionID != 0 && (s.State == windows.WTSActive || s.State == windows.WTSDisconnected && signedIn(s.SessionID)) {
 			ids = append(ids, s.SessionID)
 		}
 	}
