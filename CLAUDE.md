@@ -1,4 +1,4 @@
-# w-vpn-mikrotik
+# w-vpn
 
 Xray VPN client in two forms: a RouterOS container (a Go service with an embedded Svelte UI) and a Windows 11 app
 (the same service with a native window). The container runs on small routers, so RAM, CPU, new processes and writes to
@@ -28,6 +28,11 @@ the USB flash all count. This file is public: no private data in it.
 - `web/src`: `pages`, `components`, `lib` (`status.svelte.js` is the one status poll of the app).
   Only for routers. It looks and works like the Windows window: change both. Every text is a pair where it is used, `tr('Save', 'Сохранить')`.
   Switches save at once, typed fields wait for Save; both send only what changed (`lib/settings.js`).
+- `README.md` is short and common to all; each platform has its guide: `docs/mikrotik.md`, `docs/windows.md`. A new platform
+  is a row in the table and a guide.
+- The repository was `w-vpn-mikrotik` until 0.6.0. The Docker image keeps that name, because routers update from it, and
+  so does the Go module. Never create a repository with the old name:
+  GitHub's redirect would stop.
 
 ## Rules that are easy to break
 

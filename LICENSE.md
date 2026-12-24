@@ -1,4 +1,4 @@
-Required Notice: Copyright (c) 2026 waylnd (https://github.com/waylndru/w-vpn-mikrotik)
+Required Notice: Copyright (c) 2026 waylnd (https://github.com/waylndru/w-vpn)
 
 # PolyForm Noncommercial License 1.0.0
 
