@@ -3,6 +3,7 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Rendering;
 using Avalonia.Styling;
 
 namespace WVpn.Controls;
@@ -11,7 +12,7 @@ namespace WVpn.Controls;
 /// A pane of glass, by the web's recipe (.card in style.css): the backdrop blurred, light along the edges, a sheen, a shadow.
 /// All but the backdrop is painted once per size and kept as a picture: the arrows behind move 30 times a second.
 /// </summary>
-public sealed class Glass : Decorator
+public sealed class Glass : Decorator, ICustomHitTest
 {
     public static readonly StyledProperty<double> RadiusProperty = AvaloniaProperty.Register<Glass, double>(nameof(Radius), 18);
     public static readonly StyledProperty<bool> SolidProperty = AvaloniaProperty.Register<Glass, bool>(nameof(Solid));
@@ -30,6 +31,9 @@ public sealed class Glass : Decorator
     RenderTargetBitmap? pane, glow;
     (Size Size, ThemeVariant, double, double Scale, bool) painted;
     IDisposable? calm;
+
+    /// <summary>Only the pane is in the pointer's way: the picture is bigger, and its shadow lies over what is next to it.</summary>
+    public bool HitTest(Point p) => new Rect(Bounds.Size).Contains(p);
 
     static Glass() => AffectsRender<Glass>(RadiusProperty, SolidProperty, GlowProperty);
 

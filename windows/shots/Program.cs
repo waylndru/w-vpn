@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
@@ -81,6 +82,7 @@ public static class Program
             }
             Shot("on", new Fake());
             Shot("chart-hover", new Fake(), then: _ => Hover(shown!));
+            if (theme == "dark") Shot("clicks", new Fake(), then: s => Clicks(s, shown!));
             Shot("balancer", new Fake { Balancer = true });
             Shot("moves", new Fake(), then: s => Moves(s, shown!, theme, dir));
             Shot("folded", new Fake(), then: s => Fold(s, shown!));
@@ -106,6 +108,62 @@ public static class Program
             Shot("core-other", new Fake(), Page.Settings, s => { s.Settings.Version = s.Settings.Versions[^1]; s.Settings.OtherVersion = "v26.10.1"; }, h: 1950);
             Shot("delete", new Fake(), then: s => { ((ServerRow)s.Servers.Rows[2]).DeleteCommand.Execute(null); s.Say("Ссылка скопирована"); s.Say("Germany: timeout", true); });
         }
+    }
+
+    /// <summary>
+    /// The pointer reaches every button, field and row it is over, on every page. Pressing them from the code, as a screen
+    /// reader does, would not notice that something lies on top.
+    /// </summary>
+    static void Clicks(Shell s, Window w)
+    {
+        var (bad, seen) = (new List<string>(), 0);
+        void Look(string when)
+        {
+            foreach (var c in w.GetVisualDescendants().OfType<Control>().Where(c => c is Button or TextBox or ComboBox or ToggleSwitch && c.IsEffectivelyVisible && c.IsEffectivelyEnabled && c.TemplatedParent == null))
+            {
+                if (s.Dialog != null && !c.GetVisualAncestors().Any(v => v is WVpn.Controls.Glass g && g.Classes.Contains("modal"))) continue; // the page is out of reach then
+                // near its top, in the middle and near its bottom
+                foreach (var y in new[] { 0.1, 0.5, 0.9 })
+                {
+                    var spot = new Point(c.Bounds.Width / 2, c.Bounds.Height * y);
+                    if (c.GetVisualAncestors().OfType<Control>().Any(v => !new Rect(v.Bounds.Size).Contains(c.TranslatePoint(spot, v) ?? new(-1, -1)))) continue; // scrolled away
+                    seen++;
+                    var hit = InputExtensions.InputHitTest(w, c.TranslatePoint(spot, w)!.Value) as Visual;
+                    if (hit == c || (hit != null && c.IsVisualAncestorOf(hit))) continue;
+                    var name = Avalonia.Automation.AutomationProperties.GetName(c) ?? c.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => !string.IsNullOrEmpty(t.Text))?.Text;
+                    bad.Add($"{when}: {c.GetType().Name} \"{name}\" at {y} is under {hit?.GetType().Name ?? "nothing"}");
+                }
+            }
+        }
+        foreach (var page in Enum.GetValues<Page>())
+        {
+            s.Page = page;
+            Settle();
+            Look(page.ToString());
+            if (w.GetVisualDescendants().OfType<ScrollViewer>().Where(v => v.IsEffectivelyVisible && v.TemplatedParent == null).MaxBy(v => v.Bounds.Height) is not { } scroll) continue;
+            scroll.ScrollToEnd();
+            Settle();
+            Look(page + ", at its end");
+        }
+        s.Page = Page.Servers;
+        Settle();
+        // a real press of the two buttons that did not work once
+        void Press(string text)
+        {
+            var b = w.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
+            var at = b.TranslatePoint(new Point(b.Bounds.Width / 2, b.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(at, MouseButton.Left);
+            w.MouseUp(at, MouseButton.Left);
+            Settle();
+        }
+        Press(L.Add);
+        if (s.Dialog is not AddDialog) bad.Add("Add opens nothing");
+        Look("Add");
+        s.DismissCommand.Execute(null);
+        Settle();
+        Look("a closed dialog");
+        Console.WriteLine($"clicks: {seen} places looked at");
+        if (bad.Count > 0) throw new Exception("the pointer does not reach:\n" + string.Join('\n', bad));
     }
 
     /// <summary>The numbers under the pointer stand above the speed chart, and nothing cuts them off.</summary>
