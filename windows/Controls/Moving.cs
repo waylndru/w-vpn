@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Styling;
@@ -47,6 +48,7 @@ public sealed class Slide : Decorator
     void Show(double part)
     {
         shown = part;
+        ClipToBounds = part < 1; // open, it may be drawn over: the line of numbers above the speed chart
         if (Child != null) Child.IsVisible = part > 0;
         InvalidateMeasure();
     }
@@ -88,7 +90,7 @@ public sealed class Curtain : Decorator
     }
 }
 
-/// <summary>Shows its Value; when that becomes null, the last one fades out first. For dialogs.</summary>
+/// <summary>Shows its Value; when that becomes null, the last one fades out first. For dialogs: it holds the keyboard meanwhile.</summary>
 public sealed class Fade : ContentControl
 {
     public static readonly StyledProperty<object?> ValueProperty = AvaloniaProperty.Register<Fade, object?>(nameof(Value));
@@ -102,7 +104,36 @@ public sealed class Fade : ContentControl
     double shown;
     int run;
 
-    public Fade() => IsVisible = false;
+    IInputElement? before; // had the keyboard when the dialog opened
+    bool holds;
+
+    public Fade()
+    {
+        IsVisible = false;
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle); // Tab stays inside
+        // the button that was pressed is disabled while the dialog works, and loses the keyboard
+        AddHandler(LostFocusEvent, (_, e) =>
+        {
+            if (Value != null && e.Source is InputElement { IsEffectivelyEnabled: false }) Dispatcher.UIThread.Post(Hold);
+        });
+    }
+
+    /// <summary>The keyboard goes to the first text field, or to the dialog's own panel, and back when it closes.</summary>
+    void Hold()
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager is not { } keys) return;
+        var now = keys.GetFocusedElement();
+        if (Value == null)
+        {
+            if (holds && (now is not Visual v || this.IsVisualAncestorOf(v))) before?.Focus();
+            (holds, before) = (false, null);
+            return;
+        }
+        if (!holds) (holds, before) = (true, now);
+        UpdateLayout();
+        var inside = this.GetVisualDescendants().OfType<InputElement>().Where(c => c.IsEffectivelyVisible && c.IsEffectivelyEnabled).ToList();
+        (inside.Find(c => c is TextBox) ?? inside.Find(c => c is Panel { Focusable: true }))?.Focus();
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs e)
     {
@@ -110,6 +141,7 @@ public sealed class Fade : ContentControl
         if (e.Property != ValueProperty) return;
         if (Value != null) (Content, IsVisible) = (Value, true);
         IsHitTestVisible = Value != null;
+        Dispatcher.UIThread.Post(Hold, DispatcherPriority.Loaded); // later: the content is made by then, and a menu has closed
         var (mine, from, to) = (++run, shown, Value != null ? 1.0 : 0.0);
         if (!Motion.Allowed || TopLevel.GetTopLevel(this) == null) { Show(to); return; }
         Motion.Run(this, t =>

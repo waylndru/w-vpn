@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"time"
 
@@ -66,6 +68,7 @@ func main() {
 				if err := desktop.SetUserProxy(""); err != nil {
 					fmt.Fprintln(os.Stderr, "the system proxy was not put back:", err)
 				}
+				desktop.ForgetWindow()
 				dir, _ := desktop.ProgramDir()
 				data, _ := desktop.DataDir()
 				fmt.Printf("The service is removed. Left on the disk: %s (program), %s (settings and keys).\n", dir, data)
@@ -113,8 +116,8 @@ func openData() (*store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := desktop.SecureDataDir(dir); err != nil {
-		return nil, fmt.Errorf("%s: %w", dir, err)
+	if err := secureData(dir); err != nil {
+		return nil, err
 	}
 	if _, err := os.Stat(filepath.Join(dir, "state.json")); errors.Is(err, os.ErrNotExist) {
 		os.Setenv("WVPN_PASSWORD", randHex(16))
@@ -122,13 +125,19 @@ func openData() (*store.Store, error) {
 	return store.Open(dir, defaults)
 }
 
-func serviceMain() {
-	// a service has no output; this file tells why it did not start
-	if dir, err := desktop.DataDir(); err == nil {
-		if f, err := os.Create(filepath.Join(dir, "service.log")); err == nil {
-			log.SetOutput(f)
-		}
+func secureData(dir string) error {
+	aside, err := desktop.SecureDataDir(dir)
+	if aside != "" {
+		log.Printf("%s was not made by w-vpn or an administrator, so it is not used; it is now %s", dir, aside)
 	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	return nil
+}
+
+func serviceMain() {
+	serviceLog()
 	desktop.EnsureConsole()
 	if err := desktop.RunService(func(ctx context.Context) error {
 		err := app(ctx, true, io.Discard)
@@ -138,6 +147,36 @@ func serviceMain() {
 		return err
 	}); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// serviceLog: a service has no output; this file tells why it did not start
+// or how it crashed.
+func serviceLog() {
+	dir, err := desktop.DataDir()
+	if err != nil {
+		return
+	}
+	// before the folder is ours, a file in it may be a link to any other file
+	var early bytes.Buffer
+	log.SetOutput(&early)
+	defer func() {
+		if log.Writer() == &early {
+			log.SetOutput(os.Stderr)
+		}
+	}()
+	if secureData(dir) != nil {
+		return // app fails the same way
+	}
+	f, err := desktop.OpenLog(filepath.Join(dir, "service.log"), 256<<10)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(early.Bytes())
+	log.SetOutput(f)
+	log.Print("starting " + version)
+	if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
+		log.Printf("crashes are not recorded: %v", err)
 	}
 }
 
@@ -228,7 +267,7 @@ func app(ctx context.Context, service bool, out io.Writer) error {
 	}
 	stopProxy()
 	<-proxyDone
-	mgr.Stop()
+	srv.Stop()
 	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = hs.Shutdown(sctx)

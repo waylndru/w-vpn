@@ -41,11 +41,16 @@ The app takes only http and only addresses of RFC 1918. HTTPS comes later.
 - The other way is a reverse proxy with a certificate in front of it; then the app only has to accept `https://`.
 - Before that the sign-in needs a limit on tries: now a wrong password only costs a pause of 0.7 seconds.
 
-## Not tested yet
+## Tested before 0.6.0, and what is left
 
-Put off for now; to check before a public release.
+Tested on a virtual machine with two network adapters:
 
-- Sleep and waking up with the VPN on, with and without the kill switch.
-- A change of network: Wi-Fi to cable, another Wi-Fi, no network for a while.
-- IPv6: the TUN carries only IPv4. Whether IPv6 traffic goes past the VPN without the kill switch, and whether the
-  kill switch stops it.
+- A change of network and no network at all, with and without the kill switch: the VPN comes back within seconds, nothing goes direct.
+- IPv6 past the VPN, watched on the gateway: nothing with the TUN, with or without the kill switch, also while Xray keeps
+  dying. In the "Browsers" mode IPv6 goes direct, as other programs do.
+- Signing out of Windows with the VPN on: Xray keeps running.
+
+Not tested:
+
+- Sleep and waking up with the VPN on: the virtual machine cannot sleep.
+- IPv6 of a real provider.

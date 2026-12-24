@@ -8,11 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
@@ -28,6 +30,8 @@ var Files = []string{serviceExe, windowExe, `xray\xray.exe`, `xray\wintun.dll`}
 const (
 	serviceExe = "w-vpn-service.exe"
 	windowExe  = "w-vpn.exe"
+	// the Base Filtering Engine holds the kill switch's filters
+	filterService = "BFE"
 )
 
 // RunService runs app until Windows stops the service or app returns.
@@ -118,14 +122,18 @@ func Install(src, dir string, prepare func() error) (err error) {
 			return err
 		}
 		c.BinaryPathName = `"` + bin + `" ` + ServiceArg // it was w-vpn.exe before there was a window
+		if !slices.ContainsFunc(c.Dependencies, func(d string) bool { return strings.EqualFold(d, filterService) }) {
+			c.Dependencies = append(c.Dependencies, filterService)
+		}
 		if err := s.UpdateConfig(c); err != nil {
 			return err
 		}
 	} else {
 		s, err = m.CreateService(ServiceName, bin, mgr.Config{
-			DisplayName: "w-vpn",
-			Description: "VPN client built on Xray-core.",
-			StartType:   mgr.StartAutomatic,
+			DisplayName:  "w-vpn",
+			Description:  "VPN client built on Xray-core.",
+			StartType:    mgr.StartAutomatic,
+			Dependencies: []string{filterService},
 		}, ServiceArg)
 		if err != nil {
 			return err
@@ -172,6 +180,17 @@ func Uninstall() error {
 		_ = os.Remove(p)
 	}
 	return s.Delete()
+}
+
+// ForgetWindow takes the window out of what starts with Windows, for the user
+// who runs this.
+func ForgetWindow() {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Run`, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	_ = k.DeleteValue("w-vpn")
 }
 
 func shortcutPath() (string, error) {

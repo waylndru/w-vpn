@@ -30,7 +30,7 @@ public static class L
 
     public static string Download => T("Download", "Приём");
     public static string Upload => T("Upload", "Отдача");
-    public static string Uptime => T("Time", "Время");
+    public static string Uptime => T("Uptime", "Время работы");
     public static string Processor => T("CPU", "Процессор");
     public static string NotUpdated => T("not updated", "не обновилась");
     public static string BalancerTitle => T("Balancer", "Балансировщик");
@@ -41,8 +41,8 @@ public static class L
     public static string TestHint => T("Test the delay", "Проверить задержку");
     public static string More => T("More", "Ещё");
     public static string NoServers => T("No servers yet", "Серверов пока нет");
-    public static string NoServersHint => T("Add a subscription address or a server link: vless, vmess, trojan, ss, hy2.",
-        "Добавьте адрес подписки или ссылку на сервер: vless, vmess, trojan, ss, hy2.");
+    public static string NoServersHint => T("Add a subscription address, a server link (vless, vmess, trojan, ss, hy2) or an Xray config.",
+        "Добавьте адрес подписки, ссылку на сервер (vless, vmess, trojan, ss, hy2) или конфиг Xray.");
     public static string NothingFound => T("Nothing found", "Ничего не найдено");
     public static string CopyLink => T("Copy link", "Скопировать ссылку");
     public static string Rename => T("Rename", "Переименовать");
@@ -59,7 +59,9 @@ public static class L
 
     public static string NoSubs => T("No subscriptions yet", "Подписок пока нет");
     public static string NoSubsHint => T("A subscription brings its servers and keeps them up to date.", "Подписка приносит серверы и сама их обновляет.");
+    public static string WebPage => T("Web page", "Сайт");
     public static string Support => T("Support", "Поддержка");
+    public static string SubUserAgent => T("User-Agent (empty: the one from Settings)", "User-Agent (пусто: как в настройках)");
     public static string SubEdit => T("Subscription", "Подписка");
     public static string Address => T("Address", "Адрес");
     public static string AutoUpdate => T("Update on its own", "Обновлять автоматически");
@@ -67,6 +69,9 @@ public static class L
 
     public static string LogFilter => T("Filter", "Фильтр");
     public static string Copy => T("Copy all", "Скопировать всё");
+    public static string LogPause => T("Pause", "Пауза");
+    public static string LogResume => T("Resume", "Продолжить");
+    public static string LogClear => T("Clear", "Очистить");
     public static string LogEmpty => T("Nothing here yet", "Здесь пока пусто");
 
     public static string Connection => T("Connection", "Подключение");
@@ -88,6 +93,7 @@ public static class L
     public static string LanguageLabel => T("Language", "Язык");
     public static string Tests => T("Delay tests", "Проверка задержки");
     public static string AutoTest => T("Test the servers in the background", "Проверять серверы в фоне");
+    public static string AutoTestHint => T("One at a time; the VPN keeps running, the tests take some CPU.", "По одному. VPN при этом работает, проверки занимают процессор.");
     public static string AutoTestEvery => T("Minutes between tests", "Минут между проверками");
     public static string TestUrl => T("Address to open", "Какой адрес открывать");
     public static string Requests => T("Subscription requests", "Запросы подписок");
@@ -106,7 +112,6 @@ public static class L
     public static string RulesOwn => T("Own rules", "Свои правила");
     public static string RulesHint => T("The Xray \"routing\" object. Tags: proxy is the server, direct is past the VPN, block. What no rule names goes to proxy.",
         "Объект routing из Xray. Теги: proxy это сервер, direct мимо VPN, block запрет. Всё, чего нет в правилах, идёт в proxy.");
-    public static string DnsHint => T("The Xray \"dns\" object: how names are found for the rules.", "Объект dns из Xray: как определяются адреса для правил.");
 
     public static string GeoTitle => T("Geo files", "Geo-файлы");
     public static string GeoHint => T("Lists of sites and addresses by country for the rules.", "Списки сайтов и адресов по странам для правил.");
@@ -116,6 +121,7 @@ public static class L
     public static string CoreTitle => T("Xray version", "Версия Xray");
     public static string CoreHint => T("The new version is tried with the current config first. The VPN restarts.",
         "Новая версия сначала проверяется на текущем конфиге. VPN перезапустится.");
+    public static string CoreOther => T("Another version", "Другая версия");
     public static string CoreSwitch => T("Switch", "Сменить");
     public static string CoreCheck => T("Check for updates", "Проверить обновления");
     public static string BackupTitle => T("Backup", "Резервная копия");
@@ -124,6 +130,7 @@ public static class L
     public static string BackupSave => T("Save to a file…", "Сохранить в файл…");
     public static string BackupLoad => T("Restore…", "Восстановить…");
     public static string ServerJson => T("Config (JSON)", "Конфиг (JSON)");
+    public static string Format => T("Format", "Выровнять");
     public static string CopyText => T("Copy", "Скопировать");
 
     public static string ThisPc => T("This PC", "Этот компьютер");
@@ -138,6 +145,8 @@ public static class L
     public static string PasswordKept => T("The password is kept on this PC, encrypted by Windows.", "Пароль хранится на этом компьютере в зашифрованном Windows виде.");
     public static string PasswordNew => T("New password, at least 6 characters", "Новый пароль, не короче 6 символов");
     public static string PasswordAgain => T("The new password again", "Новый пароль ещё раз");
+    public static string PasswordDefault => T("The password is still the default one.", "Пароль всё ещё стандартный.");
+    public static string PasswordDefaultGo => T("Change it in Settings", "Сменить в настройках");
     public static string PasswordChange => T("Change the password", "Сменить пароль");
     public static string Lan => T("Local network", "Локальная сеть");
     public static string Dns => T("DNS server", "DNS-сервер");

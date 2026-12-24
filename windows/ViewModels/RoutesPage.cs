@@ -20,6 +20,10 @@ public sealed partial class RoutesPage(Shell shell) : ObservableObject
     ];
     const int Own = 3;
 
+    public string DnsHint => shell.IsRouter
+        ? L.T("The Xray \"dns\" object: how names are found for the rules and, if the DNS server is on in Settings, for the local network.", "Объект dns из Xray: как определяются адреса для правил и, если в настройках включён DNS-сервер, для локальной сети.")
+        : L.T("The Xray \"dns\" object: how names are found for the rules.", "Объект dns из Xray: как определяются адреса для правил.");
+
     string savedRules = "", savedDns = "";
     int savedChoice;
     bool filling;

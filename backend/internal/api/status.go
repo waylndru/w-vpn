@@ -25,10 +25,14 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if xst.Running {
 		pid = xst.Pid
 	}
+	guard := s.guard.get()
+	if guard.err != "" { // why Xray does not run
+		xst.LastError = guard.err
+	}
 	writeJSON(w, map[string]any{
 		"version":     s.Version, // an open window sees that the app was updated
 		"enabled":     st.Enabled,
-		"guarded":     s.Guard != nil && xray.Guarded(&st), // the kill switch is up
+		"guarded":     guard.up, // the kill switch is up
 		"xray":        xst,
 		"selected":    selected,
 		"traffic":     s.stats.snapshot(),

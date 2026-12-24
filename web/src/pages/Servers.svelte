@@ -274,7 +274,7 @@
           <div class="hero-stats">
             <div><span class="label"><span class="tint-down"><Icon name="down" size={13} /></span>{tr('Download', 'Приём')}</span><b>{speed(downRate.current)}</b><span class="muted small">{bytes(traffic?.down)}</span></div>
             <div><span class="label"><span class="tint-up"><Icon name="up" size={13} /></span>{tr('Upload', 'Отдача')}</span><b>{speed(upRate.current)}</b><span class="muted small">{bytes(traffic?.up)}</span></div>
-            <div><span class="label">{tr('Time', 'Время')}</span><b>{uptime}</b><span class="muted small">{tr('since', 'с')} {time(status.xray.startedAt)}</span></div>
+            <div><span class="label">{tr('Uptime', 'Время работы')}</span><b>{uptime}</b><span class="muted small">{tr('since', 'с')} {time(status.xray.startedAt)}</span></div>
             <div>
               <span class="label">{tr('CPU', 'Процессор')}</span>
               <b>{status.cpu?.ok ? `${cpuRouter.current.toFixed(0)}%` : '—'}</b>

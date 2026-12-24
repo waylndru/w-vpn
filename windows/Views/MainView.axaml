@@ -11,10 +11,7 @@
     <DataTemplate DataType="vm:ConfirmDialog"><TextBlock Text="{Binding Text}" TextWrapping="Wrap" /></DataTemplate>
     <DataTemplate DataType="vm:NameDialog"><TextBox Text="{Binding Name}" /></DataTemplate>
     <DataTemplate DataType="vm:JsonDialog">
-      <StackPanel Spacing="8">
-        <TextBox Classes="code" Height="340" Text="{Binding Text}" IsReadOnly="{Binding ReadOnly}" AutomationProperties.Name="{x:Static l:L.ServerJson}" />
-        <Button HorizontalAlignment="Left" Content="{x:Static l:L.CopyText}" Click="CopyJson" />
-      </StackPanel>
+      <v:JsonBox Height="380" Text="{Binding Text}" IsReadOnly="{Binding ReadOnly}" Label="{x:Static l:L.ServerJson}" />
     </DataTemplate>
     <DataTemplate DataType="vm:AddDialog">
       <StackPanel Spacing="6">
@@ -49,9 +46,11 @@
       <StackPanel Spacing="6">
         <TextBlock Classes="small muted" Text="{x:Static l:L.Name}" /><TextBox Text="{Binding Name}" />
         <TextBlock Classes="small muted" Margin="0,6,0,0" Text="{x:Static l:L.Address}" /><TextBox Text="{Binding Url}" />
-        <CheckBox Margin="0,6,0,0" Content="{x:Static l:L.AutoUpdate}" IsChecked="{Binding AutoUpdate}" />
-        <TextBlock Classes="small muted" Text="{x:Static l:L.Every}" TextWrapping="Wrap" />
-        <NumericUpDown Value="{Binding Hours}" Minimum="0" Maximum="720" FormatString="0" IsEnabled="{Binding AutoUpdate}" HorizontalAlignment="Left" Width="130" />
+        <TextBlock Classes="small muted" Margin="0,6,0,0" Text="{x:Static l:L.SubUserAgent}" /><TextBox Text="{Binding UserAgent}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="0,8,0,0"><TextBlock Text="{x:Static l:L.AutoUpdate}" VerticalAlignment="Center" />
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoUpdate}" AutomationProperties.Name="{x:Static l:L.AutoUpdate}" /></Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="0,6,0,0"><TextBlock Text="{x:Static l:L.Every}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Column="1" Width="80" Value="{Binding Hours}" Minimum="0" Maximum="720" FormatString="0" ShowButtonSpinner="False" IsEnabled="{Binding AutoUpdate}" VerticalAlignment="Center" /></Grid>
       </StackPanel>
     </DataTemplate>
   </UserControl.DataTemplates>
@@ -152,7 +151,8 @@
     <c:Fade Value="{Binding Dialog}" Behind="{Binding #Scene}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
       <c:Fade.ContentTemplate>
         <DataTemplate DataType="vm:Dialog">
-          <Panel Background="{DynamicResource Veil}">
+          <!-- takes the keyboard when there is no text field, so that the page behind does not have it -->
+          <Panel Background="{DynamicResource Veil}" Focusable="True" KeyboardNavigation.IsTabStop="False" FocusAdorner="{x:Null}">
             <c:Glass Classes="modal" Solid="True" Frosted="True" Radius="26" Width="{Binding Width}" HorizontalAlignment="Center" VerticalAlignment="Center">
               <StackPanel Margin="22,20" Spacing="14">
                 <TextBlock Classes="h2" FontSize="17" Text="{Binding Title}" />

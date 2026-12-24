@@ -1,31 +1,66 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:WVpn.ViewModels" xmlns:c="using:WVpn.Controls" xmlns:l="using:WVpn.Core"
+             xmlns:vm="using:WVpn.ViewModels" xmlns:l="using:WVpn.Core"
              x:Class="WVpn.Views.LogsView" x:DataType="vm:LogsPage">
+  <!-- .logbox and .logline of style.css, number for number -->
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="LogBox" Color="#F0070B0F" /><SolidColorBrush x:Key="LogText" Color="#C9D4DA" /><SolidColorBrush x:Key="LogTime" Color="#6C7D87" />
+          <SolidColorBrush x:Key="LogModule" Color="#7F97A3" /><SolidColorBrush x:Key="LogDebug" Color="#8A9AA3" /><SolidColorBrush x:Key="LogEven" Color="#06FFFFFF" />
+          <SolidColorBrush x:Key="LogOver" Color="#0FFFFFFF" /><SolidColorBrush x:Key="LogErr" Color="#FF8A80" /><SolidColorBrush x:Key="LogWarn" Color="#E3B341" /><SolidColorBrush x:Key="LogApp" Color="#8CC6F3" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="LogBox" Color="#B8FFFFFF" /><SolidColorBrush x:Key="LogText" Color="#23354D" /><SolidColorBrush x:Key="LogTime" Color="#7D8CA0" />
+          <SolidColorBrush x:Key="LogModule" Color="#5C7390" /><SolidColorBrush x:Key="LogDebug" Color="#6B7C90" /><SolidColorBrush x:Key="LogEven" Color="#08102A54" />
+          <SolidColorBrush x:Key="LogOver" Color="#0F102A54" /><SolidColorBrush x:Key="LogErr" Color="#CF3A32" /><SolidColorBrush x:Key="LogWarn" Color="#A66A00" /><SolidColorBrush x:Key="LogApp" Color="#1F6FD1" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem:nth-child(even) Border.line"><Setter Property="Background" Value="{DynamicResource LogEven}" /></Style>
+    <Style Selector="Border.line">
+      <Setter Property="BorderThickness" Value="2,0,0,0" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Padding" Value="14,3" />
+      <Style Selector="^ TextBlock"><Setter Property="FontSize" Value="12" /><Setter Property="LineHeight" Value="18" /><Setter Property="Foreground" Value="{DynamicResource LogTime}" /></Style>
+      <Style Selector="^ SelectableTextBlock"><Setter Property="FontSize" Value="12" /><Setter Property="LineHeight" Value="18" /><Setter Property="Foreground" Value="{DynamicResource LogText}" /></Style>
+      <Style Selector="^.debug SelectableTextBlock"><Setter Property="Foreground" Value="{DynamicResource LogDebug}" /></Style>
+      <Style Selector="^.own TextBlock.tag"><Setter Property="Foreground" Value="{DynamicResource LogApp}" /></Style>
+      <Style Selector="^.warn"><Setter Property="BorderBrush" Value="{DynamicResource LogWarn}" /></Style>
+      <Style Selector="^.warn TextBlock.tag"><Setter Property="Foreground" Value="{DynamicResource LogWarn}" /></Style>
+      <Style Selector="^.warn SelectableTextBlock"><Setter Property="Foreground" Value="{DynamicResource LogWarn}" /></Style>
+      <Style Selector="^.bad"><Setter Property="BorderBrush" Value="{DynamicResource LogErr}" /><Setter Property="Background" Value="#12FF6B6B" /></Style>
+      <Style Selector="^.bad TextBlock.tag"><Setter Property="Foreground" Value="{DynamicResource LogErr}" /></Style>
+      <Style Selector="^.bad SelectableTextBlock"><Setter Property="Foreground" Value="{DynamicResource LogErr}" /></Style>
+    </Style>
+    <Style Selector="Border.line:pointerover"><Setter Property="Background" Value="{DynamicResource LogOver}" /></Style>
+  </UserControl.Styles>
   <DockPanel>
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,220,Auto" ColumnSpacing="8" Margin="4,0,0,14">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,200,Auto,Auto,Auto" ColumnSpacing="8" Margin="4,0,0,14">
       <TextBlock Classes="h1" Text="{x:Static l:L.Logs}" VerticalAlignment="Center" />
-      <TextBox Grid.Column="1" Text="{Binding Filter}" PlaceholderText="{x:Static l:L.LogFilter}" />
-      <Button Grid.Column="2" Content="{x:Static l:L.Copy}" Click="CopyAll" />
+      <TextBox Grid.Column="1" Text="{Binding Filter}" PlaceholderText="{x:Static l:L.LogFilter}" AutomationProperties.Name="{x:Static l:L.LogFilter}" />
+      <Button Grid.Column="2" Content="{Binding PauseText}" Command="{Binding PauseCommand}" />
+      <Button Grid.Column="3" Content="{x:Static l:L.LogClear}" Command="{Binding ClearCommand}" />
+      <Button Grid.Column="4" Content="{x:Static l:L.Copy}" Click="CopyAll" />
     </Grid>
-    <c:Glass Radius="18">
+    <!-- a log is read, not looked through: a nearly solid panel -->
+    <Border CornerRadius="18" ClipToBounds="True" Background="{DynamicResource LogBox}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
       <Panel>
-        <ListBox Name="List" Classes="plain" ItemsSource="{Binding Lines}" Margin="0,8" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox Name="List" Classes="plain" ItemsSource="{Binding Lines}" Margin="0,6" FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
           <ListBox.ItemTemplate>
             <DataTemplate DataType="vm:LogRow">
-              <Grid ColumnDefinitions="64,*" Margin="16,2">
-                <TextBlock Classes="small muted" Text="{Binding Time}" />
-                <SelectableTextBlock Grid.Column="1" FontSize="12.5" Text="{Binding Text}" TextWrapping="Wrap" Classes.bad="{Binding Bad}" Classes.warn="{Binding Warn}" Classes.own="{Binding Own}" />
-              </Grid>
+              <Border Classes="line" Classes.bad="{Binding Bad}" Classes.warn="{Binding Warn}" Classes.own="{Binding Own}" Classes.debug="{Binding Debug}">
+                <Grid ColumnDefinitions="64,50,*" ColumnSpacing="12">
+                  <TextBlock Text="{Binding Time}" />
+                  <TextBlock Grid.Column="1" Classes="tag" Text="{Binding Tag}" />
+                  <SelectableTextBlock Grid.Column="2" TextWrapping="Wrap"><Run Foreground="{DynamicResource LogModule}" Text="{Binding Module, Mode=OneWay}" /><Run Text="{Binding Text, Mode=OneWay}" /></SelectableTextBlock>
+                </Grid>
+              </Border>
             </DataTemplate>
           </ListBox.ItemTemplate>
-          <ListBox.Styles>
-            <Style Selector="SelectableTextBlock.bad"><Setter Property="Foreground" Value="{DynamicResource Bad}" /></Style>
-            <Style Selector="SelectableTextBlock.warn"><Setter Property="Foreground" Value="{DynamicResource Warn}" /></Style>
-            <Style Selector="SelectableTextBlock.own"><Setter Property="Foreground" Value="{DynamicResource Accent}" /></Style>
-          </ListBox.Styles>
         </ListBox>
-        <TextBlock Classes="muted" Text="{x:Static l:L.LogEmpty}" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <TextBlock Classes="muted" Text="{x:Static l:L.LogEmpty}" IsVisible="{Binding IsEmpty}" Margin="14,10" />
       </Panel>
-    </c:Glass>
+    </Border>
   </DockPanel>
 </UserControl>

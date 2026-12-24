@@ -17,6 +17,59 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     public Shell Shell => shell;
     JsonObject? stored; // whole, with the fields this window does not know
     bool filling;
+    int changes; // saves begun: an answer from before one is out of date
+    readonly Dictionary<string, object?> waiting = []; // typed, and Save was pressed
+    Task storing = Task.CompletedTask;
+
+    /// <summary>One setting: its name in the JSON, its value there and on the page.</summary>
+    sealed record Field(string Key, Func<JsonObject, object?> In, Func<object?> Get, Action<object?> Set);
+
+    static Field Switch(string key, Func<bool> get, Action<bool> set) => new(key, s => (bool?)s[key] ?? false, () => get(), v => set(v is true));
+    static Field Number(string key, Func<decimal?> get, Action<decimal?> set) => new(key, s => (int?)s[key], () => (int?)get(), v => set((int?)v));
+    static Field Text(string key, Func<string?> get, Action<string> set, string none = "") => new(key, s => (string?)s[key] ?? none, () => get() ?? "", v => set((string)v!));
+
+    Field[]? switches, typed;
+
+    /// <summary>These work at once; a router has no mode and kill switch, this PC serves no network.</summary>
+    Field[] Switches => switches ??=
+    [
+        .. shell.IsRouter
+            ? new[] { Switch("dnsEnabled", () => DnsEnabled, v => DnsEnabled = v), Switch("proxyEnabled", () => ProxyEnabled, v => ProxyEnabled = v) }
+            : new[] { Text("mode", () => Mode, v => Mode = v, "tun"), Switch("killSwitch", () => KillSwitch, v => KillSwitch = v) },
+        Switch("autoTest", () => AutoTest, v => AutoTest = v),
+        Switch("sendHwid", () => SendHwid, v => SendHwid = v),
+        Switch("accessLog", () => AccessLog, v => AccessLog = v),
+        // a list that is being replaced has nothing chosen for a moment: that is no choice of the user
+        Text("logLevel", () => LogLevel ?? (string?)stored?["logLevel"] ?? "warning", v => LogLevel = v, "warning"),
+    ];
+
+    /// <summary>These wait for Save.</summary>
+    Field[] Typed => typed ??=
+    [
+        .. shell.IsRouter ? new[] { Number("dnsPort", () => DnsPort, v => DnsPort = v) } : new Field[0],
+        Number("proxyPort", () => ProxyPort, v => ProxyPort = v),
+        Number("mtu", () => Mtu, v => Mtu = v),
+        Number("testTimeout", () => TestTimeout, v => TestTimeout = v),
+        Number("autoTestMinutes", () => AutoTestMinutes, v => AutoTestMinutes = v),
+        Text("testUrl", () => TestUrl, v => TestUrl = v),
+        Text("userAgent", () => UserAgent, v => UserAgent = v),
+        Text("hwid", () => Hwid, v => Hwid = v),
+        Text("deviceModel", () => DeviceModel, v => DeviceModel = v),
+        Text("deviceOs", () => DeviceOs, v => DeviceOs = v),
+        Text("osVersion", () => OsVersion, v => OsVersion = v),
+        Text("geoipUrl", () => GeoIpUrl, v => GeoIpUrl = v),
+        Text("geositeUrl", () => GeoSiteUrl, v => GeoSiteUrl = v),
+    ];
+
+    /// <summary>What the page shows and is not in force.</summary>
+    Dictionary<string, object?> Changed(IEnumerable<Field> of)
+    {
+        var all = new Dictionary<string, object?>();
+        if (stored is { } s)
+            foreach (var f in of)
+                if (f.Get() is var v && !Equals(v, f.In(s))) all[f.Key] = v;
+        return all;
+    }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTun), nameof(IsProxy), nameof(IsBoth), nameof(HasTun), nameof(HasProxy), nameof(ModeHint), nameof(KillHint))]
     string mode = "tun";
@@ -87,46 +140,27 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
 
     public async Task Load()
     {
-        if (Dirty) return; // the user is in the middle of something
-        Fill(await shell.Api.Get("settings", Json.Default.JsonObject));
+        if (Saving) return; // it brings the settings itself
+        var n = changes;
+        var s = await shell.Api.Get("settings", Json.Default.JsonObject);
+        if (n == changes) Take(s);
     }
 
-    void Fill(JsonObject s)
+    /// <summary>
+    /// These settings are in force now. What the user has changed meanwhile stays: a field that no longer shows
+    /// what was sent, or, if it was not sent, what was in force before.
+    /// </summary>
+    void Take(JsonObject s, Dictionary<string, object?>? sent = null)
     {
-        stored = s;
+        var was = stored;
         filling = true;
-        ProxyPort = (int?)s["proxyPort"];
-        DnsPort = (int?)s["dnsPort"];
-        Mtu = (int?)s["mtu"];
-        TestTimeout = (int?)s["testTimeout"];
-        AutoTestMinutes = (int?)s["autoTestMinutes"];
-        TestUrl = (string?)s["testUrl"] ?? "";
-        UserAgent = (string?)s["userAgent"] ?? "";
-        Hwid = (string?)s["hwid"] ?? "";
-        DeviceModel = (string?)s["deviceModel"] ?? "";
-        DeviceOs = (string?)s["deviceOs"] ?? "";
-        OsVersion = (string?)s["osVersion"] ?? "";
-        GeoIpUrl = (string?)s["geoipUrl"] ?? "";
-        GeoSiteUrl = (string?)s["geositeUrl"] ?? "";
-        Dirty = false;
-        FillSwitches(s);
+        foreach (var f in Switches.Concat(Typed))
+            if (was == null || Equals(f.Get(), sent != null && sent.TryGetValue(f.Key, out var v) ? v : f.In(was))) f.Set(f.In(s));
+        stored = s;
+        filling = false;
+        Dirty = Changed(Typed).Count > 0;
         OnPropertyChanged(nameof(About));
         OnPropertyChanged(nameof(Where));
-    }
-
-    void FillSwitches(JsonObject s)
-    {
-        stored = s;
-        filling = true;
-        Mode = (string?)s["mode"] ?? "tun";
-        KillSwitch = (bool?)s["killSwitch"] ?? false;
-        DnsEnabled = (bool?)s["dnsEnabled"] ?? false;
-        ProxyEnabled = (bool?)s["proxyEnabled"] ?? false;
-        AutoTest = (bool?)s["autoTest"] ?? false;
-        SendHwid = (bool?)s["sendHwid"] ?? false;
-        AccessLog = (bool?)s["accessLog"] ?? false;
-        LogLevel = (string?)s["logLevel"] ?? "warning";
-        filling = false;
     }
 
     protected override void OnPropertyChanged(global::System.ComponentModel.PropertyChangedEventArgs e)
@@ -137,71 +171,96 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
         {
             case nameof(Mode) or nameof(KillSwitch) or nameof(AutoTest) or nameof(SendHwid)
                 or nameof(DnsEnabled) or nameof(ProxyEnabled) or nameof(AccessLog) or nameof(LogLevel): // a switch works at once
-                _ = Store(false);
+                _ = Store([]);
                 break;
             case nameof(ProxyPort) or nameof(AutoTestMinutes) or nameof(TestUrl) or nameof(UserAgent) or nameof(Hwid)
                 or nameof(GeoIpUrl) or nameof(GeoSiteUrl) or nameof(DnsPort) or nameof(Mtu) or nameof(TestTimeout)
                 or nameof(DeviceModel) or nameof(DeviceOs) or nameof(OsVersion):
-                Dirty = true;
+                Dirty = Changed(Typed).Count > 0;
                 break;
         }
     }
 
-    [RelayCommand] Task Save() => Store(true);
+    [RelayCommand] Task Save() => Store(Ready(Typed));
 
     [RelayCommand]
-    void Undo() { if (stored != null) Fill(stored); }
-
-    /// <summary>A switch is sent alone: what is typed waits for Save.</summary>
-    async Task Store(bool typed)
+    void Undo()
     {
-        if (stored == null || Saving) return;
+        if (stored is not { } s) return;
+        filling = true;
+        foreach (var f in Typed) f.Set(f.In(s));
+        filling = false;
+        Dirty = false;
+    }
+
+    /// <summary>What is typed in these fields, without the spaces around it, if it differs from what is in force.</summary>
+    Dictionary<string, object?> Ready(Field[] of)
+    {
+        filling = true;
+        foreach (var f in of)
+            if (f.Get() is string t) f.Set(t.Trim());
+        filling = false;
+        Dirty = Changed(Typed).Count > 0;
+        return Changed(of);
+    }
+
+    /// <summary>Saves the switches that were flipped, and then this. A save that is running takes it along.</summary>
+    Task Store(Dictionary<string, object?> ready)
+    {
+        foreach (var (key, v) in ready) waiting[key] = v;
+        if (!Saving && stored != null) storing = Send();
+        return storing;
+    }
+
+    async Task Send()
+    {
         Saving = true;
-        var s = new JsonObject();
-        // on top of what is in force now: the routing page saves to the same place
-        if (!await shell.Try(async () => s = await shell.Api.Get("settings", Json.Default.JsonObject)))
+        var failed = false;
+        try
         {
-            Saving = false;
-            if (!typed) FillSwitches(stored);
-            return;
+            while (stored is { } now)
+            {
+                // a switch goes alone: a wrong number in a field must not hold it back
+                var part = Changed(Switches);
+                if (part.Count == 0)
+                {
+                    foreach (var f in Typed)
+                        if (waiting.TryGetValue(f.Key, out var v) && !Equals(v, f.In(now))) part[f.Key] = v;
+                    waiting.Clear();
+                }
+                if (part.Count == 0) break;
+                changes++;
+                var s = new JsonObject();
+                var ok = await shell.Try(async () =>
+                {
+                    // on top of what is in force now: the routing page and the web save to the same place
+                    s = await shell.Api.Get("settings", Json.Default.JsonObject);
+                    foreach (var (key, v) in part) s[key] = Node(v);
+                    await shell.Api.Put("settings", s, Json.Default.JsonObject);
+                });
+                if (ok)
+                {
+                    Take(s, part);
+                    continue;
+                }
+                failed = true;
+                // a switch goes back to what is in force, unless it was flipped again; what is typed stays
+                filling = true;
+                foreach (var f in Switches)
+                    if (part.TryGetValue(f.Key, out var v) && Equals(f.Get(), v)) f.Set(f.In(now));
+                filling = false;
+            }
         }
-        if (shell.IsRouter)
-        {
-            s["dnsEnabled"] = DnsEnabled;
-            s["proxyEnabled"] = ProxyEnabled;
-        }
-        else
-        {
-            s["mode"] = Mode;
-            s["killSwitch"] = KillSwitch;
-        }
-        s["autoTest"] = AutoTest;
-        s["sendHwid"] = SendHwid;
-        s["accessLog"] = AccessLog;
-        s["logLevel"] = LogLevel;
-        if (typed)
-        {
-            if (shell.IsRouter) s["dnsPort"] = (int)(DnsPort ?? 0);
-            s["proxyPort"] = (int)(ProxyPort ?? 0);
-            s["mtu"] = (int)(Mtu ?? 0);
-            s["testTimeout"] = (int)(TestTimeout ?? 0);
-            s["autoTestMinutes"] = (int)(AutoTestMinutes ?? 0);
-            s["testUrl"] = TestUrl.Trim();
-            s["userAgent"] = UserAgent.Trim();
-            s["hwid"] = Hwid.Trim();
-            s["deviceModel"] = DeviceModel.Trim();
-            s["deviceOs"] = DeviceOs.Trim();
-            s["osVersion"] = OsVersion.Trim();
-            s["geoipUrl"] = GeoIpUrl.Trim();
-            s["geositeUrl"] = GeoSiteUrl.Trim();
-        }
-        var ok = await shell.Try(() => shell.Api.Put("settings", s, Json.Default.JsonObject));
-        Saving = false;
-        if (ok && (typed || !Dirty)) Fill(s);
-        else if (ok) FillSwitches(s);
-        else if (!typed) FillSwitches(stored); // a switch goes back to what is in force
+        finally { Saving = false; }
+        if (failed)
+            // the answer may have been lost, not the change
+            try { await Load(); }
+            catch (Exception e) when (e is ApiException or NoServiceException or OperationCanceledException or global::System.Text.Json.JsonException) { }
         await shell.Poll();
     }
+
+    // an emptied number is sent as 0: the service says what it may be
+    static JsonNode? Node(object? v) => v switch { bool b => JsonValue.Create(b), int i => JsonValue.Create(i), string s => JsonValue.Create(s), _ => JsonValue.Create(0) };
 
     [RelayCommand]
     void OpenWeb() => Installed.OpenLink(shell.Router?.Address);
@@ -264,7 +323,12 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     {
         if (GeoBusy) return;
         GeoBusy = true;
-        await shell.Try(async () =>
+        // addresses that are typed and not saved yet are meant, too
+        var geo = Array.FindAll(Typed, f => f.Key is "geoipUrl" or "geositeUrl");
+        var ready = Ready(geo);
+        if (ready.Count > 0) await Store(ready);
+        // if they were refused, that is said already
+        if (Array.TrueForAll(geo, f => !ready.TryGetValue(f.Key, out var v) || Equals(v, f.In(stored!)))) await shell.Try(async () =>
         {
             var changed = global::System.Text.Json.JsonSerializer.Deserialize(await shell.Api.PostLong("geo/update", "{}"), Json.Default.JsonObject);
             shell.Say((bool?)changed?["changed"] == true ? L.T("Geo files updated", "Geo-файлы обновлены") : L.T("The geo files are up to date", "Geo-файлы уже свежие"));
@@ -276,30 +340,44 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     // ----------------------------------------------------------------- Xray
 
     public ObservableCollection<CoreChoice> Versions { get; } = [];
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSwitch))] CoreChoice? version;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSwitch), nameof(CoreButton))] bool coreBusy;
-    [ObservableProperty] string coreNote = "";
-    public bool CanSwitch => !CoreBusy && Version is { V.Current: false };
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSwitch), nameof(IsOther))] CoreChoice? version;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSwitch))] string otherVersion = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CheckText))] bool coreChecking;
+    [ObservableProperty] string coreError = "";
+    string runs = "";
+    public bool IsOther => Version is { V: null };
+    string Target => IsOther ? OtherVersion.Trim() : Version?.V?.Version ?? "";
+    public string CheckText => CoreChecking ? L.T("Checking…", "Проверяется…") : L.CoreCheck;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSwitch), nameof(CoreButton), nameof(CoreNote))] bool coreBusy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CoreNote))] string coreNews = "";
+    public string CoreNote => !CoreBusy ? CoreNews : shell.IsRouter
+        ? L.T("Downloading and testing; on a router this can take a minute.", "Скачивается и проверяется, на роутере это может занять минуту.")
+        : L.T("Downloading and testing.", "Скачивается и проверяется.");
+    public bool CanSwitch => !CoreBusy && Target != "" && Target != runs;
     public string CoreButton => CoreBusy ? L.T("Switching…", "Меняется…") : L.CoreSwitch;
 
     void Take(CoreInfo c)
     {
         Versions.Clear();
         foreach (var v in c.Versions ?? []) Versions.Add(new(v));
-        Version = Versions.FirstOrDefault(v => v.V.Current);
-        CoreNote = !string.IsNullOrEmpty(c.CheckError) ? L.T("GitHub does not answer: ", "GitHub не отвечает: ") + c.CheckError
+        Versions.Add(new(null));
+        runs = c.Current ?? "";
+        Version = Versions.FirstOrDefault(v => v.V is { Current: true });
+        CoreNews = !string.IsNullOrEmpty(c.CheckError) ? L.T("GitHub does not answer: ", "GitHub не отвечает: ") + c.CheckError
             : c.UpdateAvailable ? L.T($"{c.Newest} is out", $"Вышла {c.Newest}") : "";
     }
 
     [RelayCommand]
     async Task CheckCore()
     {
-        if (CoreBusy) return;
+        if (CoreBusy || CoreChecking) return;
+        CoreChecking = true;
         await shell.Try(async () =>
         {
             Take(await shell.Api.Post("core/check", "{}", Json.Default.CoreInfo));
-            if (CoreNote == "") shell.Say(L.T("Xray is up to date", "Новее версии нет"));
+            if (CoreNews == "") shell.Say(L.T("Xray is up to date", "Новее версии нет"));
         });
+        CoreChecking = false;
     }
 
     [RelayCommand]
@@ -307,11 +385,16 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     {
         if (!CanSwitch) return;
         CoreBusy = true;
-        var body = global::System.Text.Json.JsonSerializer.Serialize(new VersionBody(Version!.V.Version), Json.Default.VersionBody);
+        CoreError = "";
+        var body = global::System.Text.Json.JsonSerializer.Serialize(new VersionBody(Target), Json.Default.VersionBody);
         await shell.Try(async () =>
         {
-            Take(global::System.Text.Json.JsonSerializer.Deserialize(await shell.Api.PostLong("core/install", body), Json.Default.CoreInfo)!);
-            shell.Say("Xray " + Version?.V.Version);
+            string answer;
+            try { answer = await shell.Api.PostLong("core/install", body); }
+            catch (ApiException e) { CoreError = e.Message; return; } // it stays under the list: there may be much of it
+            Take(global::System.Text.Json.JsonSerializer.Deserialize(answer, Json.Default.CoreInfo)!);
+            OtherVersion = "";
+            shell.Say("Xray " + runs);
         });
         CoreBusy = false;
         await LoadGeo(); // brings the version for the line at the bottom, too
@@ -334,7 +417,7 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
         {
             JsonText.Check(text, L.T("The file", "Файл"));
             await shell.Api.PostLong("restore", text);
-            Dirty = false;
+            Undo();
             await shell.Reload();
             shell.Say(L.T("Restored", "Восстановлено"));
         },
@@ -343,9 +426,10 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
 
 public sealed record GeoRow(string File, string From, string State);
 
-public sealed record CoreChoice(CoreVersion V)
+/// <summary>A version in the list; without one, the line for typing another.</summary>
+public sealed record CoreChoice(CoreVersion? V)
 {
-    public override string ToString() => V.Version
+    public override string ToString() => V == null ? L.CoreOther + "…" : V.Version
         + (V.Current ? L.T(" · running", " · работает") : V.Local ? L.T(" · downloaded", " · скачана") : "")
         + (V.Prerelease ? L.T(" · pre-release", " · предварительная") : "")
         + (V.Published > 0 ? " · " + Format.Date(V.Published) : "");

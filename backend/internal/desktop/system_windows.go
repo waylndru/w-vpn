@@ -3,10 +3,13 @@
 package desktop
 
 import (
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -27,15 +30,74 @@ func DataDir() (string, error) {
 
 // SecureDataDir makes the data folder and closes it to everyone but SYSTEM and
 // administrators: it holds keys, and Xray versions that run as SYSTEM. By
-// default any user may add files under ProgramData.
-func SecureDataDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
+// default any user may add files under ProgramData, so a folder that someone
+// else has put there is moved aside, and its new path returned.
+func SecureDataDir(dir string) (aside string, err error) {
 	sd, err := windows.SecurityDescriptorFromString("O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
 	if err != nil {
-		return err
+		return "", err
 	}
+	path, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return "", err
+	}
+	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(sa))
+	for range 3 { // someone may put it back while we move it
+		err = windows.CreateDirectory(path, &sa)
+		if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+			return aside, err
+		}
+		ok, terr := trustedDir(path)
+		if terr != nil {
+			return aside, terr
+		}
+		if ok {
+			return aside, closeDir(dir, sd)
+		}
+		to := fmt.Sprintf("%s.untrusted-%d", dir, time.Now().UnixNano())
+		if err := os.Rename(dir, to); err != nil {
+			return aside, fmt.Errorf("the folder belongs to another user and cannot be moved aside: %w", err)
+		}
+		aside = to
+	}
+	return aside, err
+}
+
+// trustedDir tells whether path is a real folder, not a link to another one,
+// that SYSTEM or an administrator owns: nobody else can make such a folder.
+func trustedDir(path *uint16) (bool, error) {
+	h, err := windows.CreateFile(path, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return false, nil // ours lets administrators in
+	}
+	if err != nil {
+		return false, err
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return false, err
+	}
+	const kind = windows.FILE_ATTRIBUTE_DIRECTORY | windows.FILE_ATTRIBUTE_REPARSE_POINT
+	if info.FileAttributes&kind != windows.FILE_ATTRIBUTE_DIRECTORY {
+		return false, nil
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return false, err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return false, err
+	}
+	return owner != nil && (owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) ||
+		owner.IsWellKnown(windows.WinLocalSystemSid)), nil
+}
+
+func closeDir(dir string, sd *windows.SECURITY_DESCRIPTOR) error {
 	owner, _, err := sd.Owner()
 	if err != nil {
 		return err

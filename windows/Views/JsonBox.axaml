@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:WVpn.Core" xmlns:v="using:WVpn.Views" x:Class="WVpn.Views.JsonBox" x:DataType="v:JsonBox" Name="Me">
+  <!-- web/src/components/JsonEditor.svelte: the text, what is wrong with it, copy and format -->
+  <DockPanel>
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,6,0,0">
+      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" IsVisible="{Binding #Me.Flaw, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Viewbox Width="14" Height="14"><Path Classes="icon" Stroke="{DynamicResource Bad}" Data="{StaticResource IconAlert}" /></Viewbox>
+        <TextBlock Classes="small bad" Text="{Binding #Me.Flaw}" />
+      </StackPanel>
+      <TextBlock Classes="small" Foreground="{DynamicResource Good}" Text="✓ JSON" VerticalAlignment="Center" IsVisible="{Binding #Me.IsGood}" />
+      <Button Grid.Column="1" Classes="low" Content="{x:Static l:L.CopyText}" Click="Copy" />
+      <Button Grid.Column="2" Classes="low" Content="{x:Static l:L.Format}" Click="Format" IsVisible="{Binding !#Me.IsReadOnly}" IsEnabled="{Binding #Me.IsGood}" />
+    </Grid>
+    <TextBox Name="Box" Classes="code" Text="{Binding #Me.Text, Mode=TwoWay}" IsReadOnly="{Binding #Me.IsReadOnly}" AutomationProperties.Name="{Binding #Me.Label}" />
+  </DockPanel>
+</UserControl>

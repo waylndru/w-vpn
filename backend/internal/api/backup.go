@@ -52,6 +52,9 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		st.Settings.HWID = old.HWID // backups of older versions have one
 		st.Settings.UserAgent = OwnUserAgent(st.Settings.UserAgent, s.Version)
 		st.Subscriptions, st.Servers, st.SelectedID = b.Subscriptions, b.Servers, b.SelectedID
+		if srv, _ := st.Server(st.SelectedID); srv == nil && xray.Desktop != nil {
+			st.Enabled = false // with nothing to run the kill switch would only block the PC
+		}
 		st.Compact()
 		return nil
 	})

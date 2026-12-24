@@ -19,6 +19,25 @@ namespace WVpn.Shots;
 /// <summary>Draws every page to out/shots/*.png: a look at the window without Windows.</summary>
 public static class Program
 {
+    /// <summary>The log: nothing twice, a restart of the service noticed, pause and clear.</summary>
+    static void LogCheck()
+    {
+        var fake = new Fake();
+        var hub = new Hub(new Api(fake), new Prefs(), r => throw new Exception("no routers here"));
+        var log = hub.Devices[0].Logs;
+        void Is(int lines, string what) { if (log.Lines.Count != lines) throw new Exception($"log, {what}: {log.Lines.Count} lines, not {lines}"); }
+        log.Load().Wait(); Is(5, "first");
+        log.Load().Wait(); Is(5, "again");
+        fake.LogStart += 60_000;
+        log.Load().Wait(); Is(10, "after a restart");
+        log.PauseCommand.ExecuteAsync(null).Wait();
+        fake.LogStart += 60_000;
+        log.Load().Wait(); Is(10, "paused");
+        log.ClearCommand.Execute(null); Is(0, "cleared");
+        log.PauseCommand.ExecuteAsync(null).Wait(); Is(5, "goes on");
+        Console.WriteLine("log checks passed");
+    }
+
     public static void Main(string[] args)
     {
         var dir = args[0];
@@ -30,8 +49,9 @@ public static class Program
                 if (Math.Abs(curve.Ease(At[i]) - want[i]) > 0.01) throw new Exception($"curve at {At[i]}: {curve.Ease(At[i])}, not {want[i]}");
         // shots.sh on off: only these pages; film <page>: how it moves, frame by frame
         var only = args.Skip(1).ToArray();
-        if (only.Length == 0) RouterChecks.All();
+        if (only.Length == 0) { RouterChecks.All(); LogCheck(); }
         WVpn.Program.App().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        if (only.Length == 0) RouterChecks.Pages();
         foreach (var (theme, lang) in new[] { ("dark", "ru"), ("light", "en") })
         {
             Application.Current!.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -60,6 +80,7 @@ public static class Program
                 window.Close();
             }
             Shot("on", new Fake());
+            Shot("chart-hover", new Fake(), then: _ => Hover(shown!));
             Shot("balancer", new Fake { Balancer = true });
             Shot("moves", new Fake(), then: s => Moves(s, shown!, theme, dir));
             Shot("folded", new Fake(), then: s => Fold(s, shown!));
@@ -81,8 +102,21 @@ public static class Program
             Shot("router-add", new Fake(), then: s => s.Hub.AddCommand.Execute(null));
             Shot("router-password", new Fake(), then: s => s.ChangePassword("На роутере до сих пор стандартный пароль, который знают все."), device: 1);
             Shot("add", new Fake(), then: s => s.Servers.AddCommand.Execute(null));
+            Shot("sub-edit", new Fake(), Page.Subscriptions, s => s.Subscriptions.Cards[0].EditCommand.Execute(null));
+            Shot("core-other", new Fake(), Page.Settings, s => { s.Settings.Version = s.Settings.Versions[^1]; s.Settings.OtherVersion = "v26.10.1"; }, h: 1950);
             Shot("delete", new Fake(), then: s => { ((ServerRow)s.Servers.Rows[2]).DeleteCommand.Execute(null); s.Say("Ссылка скопирована"); s.Say("Germany: timeout", true); });
         }
+    }
+
+    /// <summary>The numbers under the pointer stand above the speed chart, and nothing cuts them off.</summary>
+    static void Hover(Window w)
+    {
+        var chart = w.GetVisualDescendants().OfType<WVpn.Controls.SpeedChart>().First();
+        w.MouseMove(chart.TranslatePoint(new Point(chart.Bounds.Width / 2, 30), w)!.Value);
+        Settle();
+        foreach (var v in chart.GetVisualAncestors().OfType<Control>().Where(v => v.ClipToBounds))
+            if (chart.TranslatePoint(new Point(0, -20), v)!.Value.Y < 0) throw new Exception($"{v.GetType().Name} cuts off the numbers of the speed chart");
+        if (w.GetVisualDescendants().OfType<WVpn.Controls.Slide>().Any(s => !s.IsOpen && !s.ClipToBounds)) throw new Exception("a closed block shows what is in it");
     }
 
     /// <summary>Pictures along the way: another device, a group that closes, a window that grows and shrinks.</summary>
@@ -221,7 +255,7 @@ sealed class Fake : HttpMessageHandler
             "servers" => Servers().ToJsonString(),
             "subscriptions" => Subs(),
             "traffic/history" => History(),
-            "logs" => Logs(),
+            "logs" => Logs(long.Parse(q.RequestUri.Query[7..])),
             "settings" => """{"dnsEnabled":true,"dnsPort":53,"proxyEnabled":true,"mtu":1500,"testTimeout":5,"logLevel":"warning","accessLog":false,"deviceModel":"MikroTik","deviceOs":"RouterOS","osVersion":"7","mode":"tun","killSwitch":true,"proxyPort":17881,"autoTest":true,"autoTestMinutes":10,"testUrl":"https://www.gstatic.com/generate_204","userAgent":"w-vpn/1.0","sendHwid":true,"hwid":"6f1c2f0e-0000-4000-8000-000000000000","geoipUrl":"https://example.com/geoip.dat","geositeUrl":"https://example.com/geosite.dat","linkDns":{"servers":["https://1.1.1.1/dns-query"],"queryStrategy":"UseIPv4"},"linkRouting":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","ip":["geoip:private"],"outboundTag":"direct"},{"type":"field","domain":["geosite:private"],"outboundTag":"direct"}]}}""",
             _ => "{}",
         };
@@ -245,7 +279,7 @@ sealed class Fake : HttpMessageHandler
     string Status() => new JsonObject
     {
         ["version"] = "0.6.0", ["enabled"] = On, ["guarded"] = On, ["selected"] = Empty ? null : Server(0),
-        ["xray"] = new JsonObject { ["running"] = On && Up, ["startedAt"] = Now / 1000 - 8130, ["lastError"] = Error },
+        ["defaultPass"] = true, ["xray"] = new JsonObject { ["running"] = On && Up, ["startedAt"] = Now / 1000 - 8130, ["lastError"] = Error },
         ["cpu"] = new JsonObject { ["ok"] = true, ["router"] = 12.4, ["xray"] = 3.1, ["cores"] = 4 },
         ["balancer"] = Balancer ? new JsonArray([.. Enumerable.Range(0, 7).Select(i => new JsonObject { ["tag"] = $"p{i}", ["name"] = $"Узел {i + 1}" })]) : null,
         ["balancerPick"] = new JsonArray("p3"),
@@ -258,17 +292,21 @@ sealed class Fake : HttpMessageHandler
     string Subs() => Empty ? """{"subscriptions":[]}""" : $$"""
         {"subscriptions":[
         {"id":"a","name":"Мой провайдер","url":"https://example.com/sub","autoUpdate":true,"intervalHours":0,"updateEvery":12,"lastUpdate":{{Now / 1000 - 5400}},"upload":8000000000,"download":61000000000,"total":214748364800,"expire":{{Now / 1000 + 3_000_000}},"supportUrl":"https://t.me/x","announce":"Работы в ночь на субботу: сервера в Германии могут быть недоступны.","servers":6},
-        {"id":"b","name":"","url":"https://vpn.example.org/s/x","autoUpdate":false,"intervalHours":0,"updateEvery":0,"lastUpdate":{{Now / 1000 - 500000}},"lastError":"HTTP 502 Bad Gateway","upload":0,"download":12000000,"total":0,"expire":{{Now / 1000 - 90000}},"servers":3}]}
+        {"id":"b","name":"","url":"https://vpn.example.org/s/x","autoUpdate":false,"intervalHours":0,"updateEvery":0,"lastUpdate":{{Now / 1000 - 500000}},"lastError":"HTTP 502 Bad Gateway","upload":0,"download":12000000,"total":0,"expire":{{Now / 1000 - 90000}},"servers":3},
+        {"id":"c","name":"","url":"https://panel.example.com:abc/x","autoUpdate":true,"intervalHours":0,"updateEvery":12,"lastUpdate":0,"lastError":"invalid port \":abc\" after host","userAgent":"Happ/3","webPageUrl":"https://example.com/me","servers":0}]}
         """;
 
     static string History() => JsonSerializer.Serialize(new SpeedHistory(Now, [.. Enumerable.Range(0, 150).Select(i =>
         new Sample(Now - (149 - i) * 2000, (long)(3e6 + 2.6e6 * Math.Sin(i / 9.0) + i * 53 % 17 * 1.4e5), (long)(4e5 + 3e5 * Math.Sin(i / 5.0))))]), Json.Default.SpeedHistory);
 
-    static string Logs() => JsonSerializer.Serialize(new LogList([.. new[]
+    /// <summary>A restart of the service: its log counts from one again.</summary>
+    public long LogStart = Now;
+
+    string Logs(long since) => JsonSerializer.Serialize(new LogList([.. new[]
     {
         "[w-vpn] VPN is on: 🇳🇱 Нидерланды", "2026/12/23 12:00:01.123456 [Warning] core: Xray 26.11.9 started",
         "2026/12/23 12:00:02.123456 from 198.18.0.1:51234 accepted tcp:example.com:443 [tun -> proxy]",
         "2026/12/23 12:00:03.123456 [Error] transport/internet: failed to dial tcp 203.0.113.7:443: i/o timeout while waiting for the server to answer the very first packet of the connection",
         "[w-vpn] subscription updated: 6 servers",
-    }.Select((t, i) => new LogLine(i + 1, Now + i * 900, t))]), Json.Default.LogList);
+    }.Select((t, i) => new LogLine(i + 1, LogStart + i * 900, t)).Where(l => l.N > since)]), Json.Default.LogList);
 }

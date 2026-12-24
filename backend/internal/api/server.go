@@ -32,6 +32,7 @@ type Server struct {
 
 	// Guard, on a PC, turns the kill switch on and off.
 	Guard func(on bool) error
+	guard guardWatch
 
 	applyMu sync.Mutex
 	testMu  sync.Mutex
@@ -58,13 +59,16 @@ func New(version string, st *store.Store, env xray.Env, cores *xray.Cores, mgr *
 	return &Server{
 		Version: version, store: st, env: env, cores: cores, mgr: mgr, net: ns, logs: logs, ui: ui,
 		geo: geo, client: sub.NewClient(), testing: map[string]bool{}, slots: xray.NewTestSlots(3),
-		stats: newStatsPoller(),
+		stats: newStatsPoller(), guard: newGuardWatch(),
 	}
 }
 
 // Start brings Xray up as the stored state wants and runs the background
 // jobs: traffic counters and subscription auto-update.
 func (s *Server) Start(ctx context.Context) {
+	if s.Guard != nil {
+		go s.guardLoop(ctx)
+	}
 	go s.bringUp(ctx)
 	go s.stats.run(ctx, func() bool { return s.mgr.Status().Running })
 	go s.sampleCPU(ctx)
@@ -147,15 +151,23 @@ func (s *Server) reload() error { return s.applyWith(s.mgr.Reload) }
 func (s *Server) applyWith(run func(cfg []byte) error) error {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
+	if s.guard.stopped.Load() {
+		return errStopping
+	}
 	st := s.store.Get()
 	// The block comes before Xray starts and goes after it has stopped. It
 	// stays for a VPN that is on but cannot run: that is what it is for.
 	guard := s.Guard != nil && xray.Guarded(&st)
 	if guard {
 		if err := s.Guard(true); err != nil {
+			err = fmt.Errorf("the kill switch does not work, so the VPN is not started: %w", err)
+			s.guard.failed(err)
 			s.mgr.Stop()
-			return fmt.Errorf("the kill switch does not work, so the VPN is not started: %w", err)
+			return err
 		}
+		s.guard.set(true)
+	} else if s.guard.get().err != "" { // it is not wanted any more
+		s.guard.set(false)
 	}
 	cfg, err := wantedConfig(&st)
 	if err != nil {
@@ -168,7 +180,11 @@ func (s *Server) applyWith(run func(cfg []byte) error) error {
 		s.fetchMissingGeo(cfg)
 	}
 	if s.Guard != nil && !guard {
-		if gerr := s.Guard(false); err == nil {
+		gerr := s.Guard(false)
+		if gerr == nil {
+			s.guard.set(false)
+		}
+		if err == nil {
 			err = gerr
 		}
 	}

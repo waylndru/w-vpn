@@ -21,6 +21,18 @@ public static class Is
     public static readonly IValueConverter Page = new FuncValueConverter<Page, string, bool>((p, name) => p.ToString() == name);
 }
 
+public static class Copying
+{
+    /// <summary>Copies, and says so. Another program may be holding the clipboard: then nothing is copied.</summary>
+    public static async Task Copy(Visual from, Shell? shell, string text, string done)
+    {
+        if (TopLevel.GetTopLevel(from)?.Clipboard is not { } c) return;
+        try { await c.SetTextAsync(text); }
+        catch (Exception e) { shell?.Say(L.T("Not copied: ", "Не скопировано: ") + e.Message, true); return; }
+        shell?.Say(done);
+    }
+}
+
 public partial class MainWindow : Window
 {
     readonly ContentControl body;
@@ -98,12 +110,47 @@ public partial class MainView : UserControl
 {
     public MainView() => InitializeComponent();
 
-    async void CopyJson(object? sender, RoutedEventArgs e)
+}
+
+/// <summary>A field for JSON that checks and formats it.</summary>
+public partial class JsonBox : UserControl
+{
+    public static readonly StyledProperty<string> TextProperty = AvaloniaProperty.Register<JsonBox, string>(nameof(Text), "", defaultBindingMode: Avalonia.Data.BindingMode.TwoWay);
+    public static readonly StyledProperty<bool> IsReadOnlyProperty = AvaloniaProperty.Register<JsonBox, bool>(nameof(IsReadOnly));
+    public static readonly StyledProperty<string> LabelProperty = AvaloniaProperty.Register<JsonBox, string>(nameof(Label), "JSON");
+    public static readonly StyledProperty<string> FlawProperty = AvaloniaProperty.Register<JsonBox, string>(nameof(Flaw), "");
+    public static readonly StyledProperty<bool> IsGoodProperty = AvaloniaProperty.Register<JsonBox, bool>(nameof(IsGood));
+    public string Text { get => GetValue(TextProperty); set => SetValue(TextProperty, value); }
+    public bool IsReadOnly { get => GetValue(IsReadOnlyProperty); set => SetValue(IsReadOnlyProperty, value); }
+    public string Label { get => GetValue(LabelProperty); set => SetValue(LabelProperty, value); }
+    /// <summary>What is wrong with the text, "" if nothing.</summary>
+    public string Flaw { get => GetValue(FlawProperty); set => SetValue(FlawProperty, value); }
+    public bool IsGood { get => GetValue(IsGoodProperty); set => SetValue(IsGoodProperty, value); }
+
+    public JsonBox()
     {
-        if (sender is not Button { DataContext: JsonDialog d } || TopLevel.GetTopLevel(this)?.Clipboard is not { } c) return;
-        await c.SetTextAsync(d.Text);
-        (DataContext as Shell)?.Say(L.T("Copied", "Скопировано"));
+        InitializeComponent();
+        // Tab indents instead of leaving the field
+        Box.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Tab || e.KeyModifiers != KeyModifiers.None || IsReadOnly) return;
+            Box.SelectedText = "  ";
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
     }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.Property != TextProperty) return;
+        Flaw = string.IsNullOrWhiteSpace(Text) ? "" : JsonText.Flaw(Text);
+        IsGood = Flaw == "" && !string.IsNullOrWhiteSpace(Text);
+    }
+
+    async void Copy(object? sender, RoutedEventArgs e) =>
+        await Copying.Copy(this, TopLevel.GetTopLevel(this)?.DataContext as Shell, Text, L.T("Copied", "Скопировано"));
+
+    void Format(object? sender, RoutedEventArgs e) => Text = JsonText.Pretty(Text);
 }
 
 public partial class ServersView : UserControl
@@ -135,9 +182,8 @@ public partial class ServersView : UserControl
 
     async void CopyLink(object? sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { DataContext: ServerRow { Link: { } link } } || DataContext is not ServersPage page) return;
-        if (TopLevel.GetTopLevel(this)?.Clipboard is { } c) await c.SetTextAsync(link);
-        page.Shell.Say(L.T("Link copied", "Ссылка скопирована"));
+        if (sender is MenuItem { DataContext: ServerRow { Link: { } link } } && DataContext is ServersPage page)
+            await Copying.Copy(this, page.Shell, link, L.T("Link copied", "Ссылка скопирована"));
     }
 }
 
@@ -220,7 +266,6 @@ public partial class LogsView : UserControl
 
     async void CopyAll(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not LogsPage page || TopLevel.GetTopLevel(this)?.Clipboard is not { } c) return;
-        await c.SetTextAsync(page.Everything);
+        if (DataContext is LogsPage page) await Copying.Copy(this, page.Shell, page.Everything, L.T("Copied", "Скопировано"));
     }
 }

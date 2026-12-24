@@ -58,6 +58,9 @@ public sealed class Api
     public Task<string> PostLong(string path, string body) => Send(HttpMethod.Post, path, body, 20);
     public Task PutText(string path, string body) => Send(HttpMethod.Put, path, body);
 
+    // disposed: the router was edited or removed while something still ran on its link
+    static bool Gone(Exception e) => e is HttpRequestException or IOException or TimeoutException or UnauthorizedAccessException or ObjectDisposedException;
+
     async Task<T> Send<T>(HttpMethod method, string path, string? body, JsonTypeInfo<T> type)
     {
         var text = await Send(method, path, body);
@@ -74,13 +77,12 @@ public sealed class Api
         {
             res = await http.SendAsync(req, limit.Token);
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException or UnauthorizedAccessException)
-        {
-            throw new NoServiceException(e);
-        }
+        catch (Exception e) when (Gone(e)) { throw new NoServiceException(e); }
         using (res)
         {
-            var text = await res.Content.ReadAsStringAsync();
+            string text;
+            try { text = await res.Content.ReadAsStringAsync(limit.Token); }
+            catch (Exception e) when (Gone(e)) { throw new NoServiceException(e); }
             if (res.IsSuccessStatusCode) return text;
             string? error = null;
             try { error = JsonSerializer.Deserialize(text, Json.Default.ErrorAnswer)?.Error; } catch (JsonException) { }

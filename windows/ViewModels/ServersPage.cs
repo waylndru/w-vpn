@@ -38,10 +38,17 @@ public sealed partial class GroupRow(ServersPage page, string id) : Row
     public double Open { get; set; } = 1;
     public int Moving { get; set; }
     public int Turn { get; set; }
+    public EmptyRow Nothing { get; } = new();
     partial void OnClosedChanged(bool value) => page.Fold(this);
     [RelayCommand] void Fold() => Closed = !Closed;
-    [RelayCommand] Task Test() => page.Test(page.Of(id));
+    [RelayCommand] Task Test() => page.Test(page.Shown(id));
     [RelayCommand] Task Update() => page.Update(this);
+}
+
+/// <summary>Stands where the servers of an empty subscription would be, and says why there are none.</summary>
+public sealed partial class EmptyRow : Row
+{
+    [ObservableProperty] string text = "";
 }
 
 public sealed partial class ServerRow(ServersPage page, string id) : Row
@@ -51,11 +58,23 @@ public sealed partial class ServerRow(ServersPage page, string id) : Row
     public string? Link { get; private set; }
     [ObservableProperty] string name = "";
     [ObservableProperty] string details = "";
+    [ObservableProperty] string? address;
     [ObservableProperty] bool isSelected;
     [ObservableProperty] bool isLive;
     [ObservableProperty] bool testing;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(DelayText), nameof(Good), nameof(Fair), nameof(Bad))] int delay;
-    [ObservableProperty] IReadOnlyList<int> history = [];
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HistoryText))] IReadOnlyList<int> history = [];
+    public string? HistoryText
+    {
+        get
+        {
+            if (History.Count < 2) return null;
+            var (n, ok) = (History.Count, History.Where(d => d > 0).ToList());
+            var avg = ok.Count > 0 ? (int)Math.Round(ok.Average()) : 0;
+            return L.T($"Last tests: {n}, answered: {ok.Count}", $"Последних проверок: {n}, с ответом: {ok.Count}")
+                + (avg > 0 ? L.T($", {avg} ms on average", $", в среднем {avg} мс") : "");
+        }
+    }
 
     /// <summary>The height the row may take: less than its own while its group opens or closes.</summary>
     [ObservableProperty] double room = double.PositiveInfinity;
@@ -70,10 +89,12 @@ public sealed partial class ServerRow(ServersPage page, string id) : Row
     {
         (Name, SubId, Link, Testing, Delay) = (s.Name.Trim(), s.SubId ?? "", s.Link, s.Testing, s.Delay);
         Details = string.Join(" · ", new[] { s.Protocol, s.Transport, s.Security }.Where(x => x is not (null or "" or "none")).Distinct());
+        Address = s.Address is { Length: > 0 } a ? s.Port > 0 ? $"{a}:{s.Port}" : a : null;
         if (!History.SequenceEqual(s.History ?? [])) History = s.History ?? [];
     }
 
-    public bool Fits(string q) => Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) || Details.Contains(q, StringComparison.OrdinalIgnoreCase);
+    public bool Fits(string q) => Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) || Details.Contains(q, StringComparison.OrdinalIgnoreCase)
+        || Address?.Contains(q, StringComparison.OrdinalIgnoreCase) == true;
 
     [RelayCommand] Task Test() => page.Test([this]);
     [RelayCommand] void Rename() => page.Rename(this);
@@ -89,6 +110,7 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
     [ObservableProperty] string search = "";
     [ObservableProperty] string selectedId = "";
     [ObservableProperty] bool isEmpty;
+    [ObservableProperty] bool hasServers;
     [ObservableProperty] bool nothingFound;
 
     List<ServerRow> all = [];
@@ -128,7 +150,7 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
                 row.Take(s);
                 return row;
             });
-            order = subs.Subscriptions.ConvertAll(s => (s.Id, s.Name != "" ? s.Name : new Uri(s.Url).Host));
+            order = subs.Subscriptions.ConvertAll(s => (s.Id, s.Title));
             this.subs = subs.Subscriptions.ToDictionary(s => s.Id);
             order.Add(("", L.T("Added by hand", "Добавлены вручную")));
             Mark(list.SelectedId, shell.IsOn);
@@ -191,6 +213,8 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
     }
 
     public List<ServerRow> Of(string group) => all.FindAll(s => s.SubId == group);
+    /// <summary>Those of a group that the search leaves.</summary>
+    public List<ServerRow> Shown(string group) => Search.Trim() is { Length: > 0 } q ? Of(group).FindAll(s => s.Fits(q)) : Of(group);
 
     public void Arrange()
     {
@@ -198,14 +222,19 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
         var want = new List<Row>();
         foreach (var (id, name) in order)
         {
-            var mine = Of(id);
-            var shown = q == "" ? mine : mine.FindAll(s => s.Fits(q));
-            if (shown.Count == 0) continue;
+            var shown = Shown(id);
+            // a subscription without servers has its line too: that is where its error and its update button are
+            if (shown.Count == 0 && (id == "" || q != "")) continue;
             if (!groups.TryGetValue(id, out var g)) groups[id] = g = new GroupRow(this, id);
-            (g.Name, g.Count, g.Testing) = (name, mine.Count, mine.Any(s => s.Testing));
+            (g.Name, g.Count, g.Testing) = (name, shown.Count, shown.Any(s => s.Testing));
             want.Add(g);
             g.Take(subs.GetValueOrDefault(id));
-            if (g.Moving > 0 && q == "") want.AddRange(shown.Take(g.Moving));
+            if (shown.Count == 0)
+            {
+                g.Nothing.Text = g.HasProblem ? g.Problem : Format.Servers(0);
+                if (!g.Closed) want.Add(g.Nothing);
+            }
+            else if (g.Moving > 0 && q == "") want.AddRange(shown.Take(g.Moving));
             else if (!g.Closed || q != "") want.AddRange(shown);
         }
         for (var i = 0; i < want.Count; i++)
@@ -216,7 +245,8 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
             else Rows.Insert(i, want[i]);
         }
         while (Rows.Count > want.Count) Rows.RemoveAt(Rows.Count - 1);
-        IsEmpty = all.Count == 0;
+        HasServers = all.Count > 0;
+        IsEmpty = !HasServers && subs.Count == 0;
         NothingFound = !IsEmpty && want.Count == 0;
     }
 
@@ -262,6 +292,7 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
                 await shell.Subscriptions.Load();
                 if (string.IsNullOrEmpty(r.Error)) shell.Say(L.T("Added: ", "Добавлено: ") + Format.Servers(r.Added));
                 else shell.Say(L.T("Added, but it could not be loaded: ", "Добавлена, но не загрузилась: ") + r.Error, true);
+                if (r.Errors is [var first, ..]) shell.Say($"{L.T("Skipped", "Пропущено")}: {r.Errors.Count}. {first}", true);
             },
         };
         return d;
@@ -294,6 +325,7 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
                 if (d.Text == before) return;
                 JsonText.Check(d.Text);
                 await shell.Api.PutText($"servers/{s.Id}", $$"""{"json":{{d.Text}}}""");
+                shell.Say(L.T("Saved", "Сохранено"));
                 await Quietly();
                 await shell.Poll();
             },

@@ -57,6 +57,7 @@
   <Style Selector="Button.primary.danger, Button.primary.danger:pointerover"><Setter Property="Background" Value="#c93030" /><Setter Property="Foreground" Value="#ffffff" /></Style>
   <Style Selector="Button.primary.danger /template/ ContentPresenter, Button.primary.danger:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#c93030" /><Setter Property="Foreground" Value="#ffffff" /></Style>
   <Style Selector="Button.quiet"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
+  <Style Selector="Button.low"><Setter Property="MinHeight" Value="28" /><Setter Property="Padding" Value="10,0" /><Setter Property="FontSize" Value="12.5" /></Style>
   <Style Selector="Button.square"><Setter Property="Width" Value="34" /><Setter Property="Padding" Value="0" /></Style>
   <!-- the web's icon buttons and the group's name: nothing under the pointer but a brighter icon -->
   <Style Selector="Button.bare"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>

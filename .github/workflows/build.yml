@@ -1,20 +1,27 @@
 name: build
 
 # main and pull requests: only a build (main is pushed as "edge"); what changed
-# is tested during development. A release tag: every test first, then the
-# images, then the GitHub Release from docs/releases/<tag>.md.
+# is tested during development. A release tag: every test and the Windows app
+# first, then the images, then the GitHub Release from docs/releases/<tag>.md
+# with the app attached. Started by hand: only the Windows app, kept as an
+# artifact of the run; nothing is published.
 on:
   push:
     branches: [main]
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   IMAGE: waylnd/w-vpn-mikrotik
 
 jobs:
   test:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # by the event too: a run by hand can be started on a tag
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +44,7 @@ jobs:
         working-directory: backend
         run: |
           go vet ./...
+          GOOS=windows go vet ./...
           XRAY_BIN=/tmp/xray/xray go test -race ./...
       - uses: actions/setup-node@v4
         with:
@@ -48,10 +56,36 @@ jobs:
           npx svelte-check --threshold warning
           npm run build
 
+  windows:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: The whole runner for the compiler
+        run: printf 'WVPN_BUILD_MEMORY=6g\nWVPN_BUILD_CPUS=%s\n' "$(nproc)" >>"$GITHUB_ENV"
+      - name: Checks of the window
+        run: windows/shots.sh
+      - name: Build
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then VERSION=${GITHUB_REF_NAME#v}; else VERSION=dev; fi
+          ./build-windows.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            out/w-vpn-windows-*.zip
+            out/w-vpn-windows-*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+
   image:
-    needs: test
-    # without a tag the tests are skipped; if they ran, they must have passed
-    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    needs: [test, windows]
+    # a release needs both; on main and in pull requests they are skipped
+    if: >-
+      ${{ !cancelled() && github.event_name != 'workflow_dispatch' &&
+      ((needs.test.result == 'success' && needs.windows.result == 'success') ||
+      (!startsWith(github.ref, 'refs/tags/') && needs.test.result == 'skipped' && needs.windows.result == 'skipped')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +102,7 @@ jobs:
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
       - name: Log in to Docker Hub
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -78,7 +112,7 @@ jobs:
         with:
           context: .
           platforms: linux/arm64,linux/amd64,linux/arm/v7
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ steps.meta.outputs.version }}
@@ -86,16 +120,25 @@ jobs:
           cache-to: type=gha,mode=max
 
   release:
-    needs: image
-    if: ${{ !cancelled() && needs.image.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [image, windows]
+    if: >-
+      ${{ !cancelled() && needs.image.result == 'success' && needs.windows.result == 'success' &&
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: windows-app
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ZIP=w-vpn-windows-${GITHUB_REF_NAME#v}.zip
+          (cd windows-app && sha256sum -c "$ZIP.sha256")
           gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+            --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" \
+            "windows-app/$ZIP" "windows-app/$ZIP.sha256"

@@ -37,6 +37,17 @@ public static class JsonText
         return o.ToString();
     }
 
+    /// <summary>What is wrong with the text, "" if it is JSON.</summary>
+    public static string Flaw(string s)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(s);
+            return "";
+        }
+        catch (JsonException e) { return L.T($"A mistake in line {e.LineNumber + 1}", $"Ошибка в строке {e.LineNumber + 1}"); }
+    }
+
     /// <summary>Throws, saying where, if the text is not a JSON object.</summary>
     public static void Check(string s, string what = "JSON")
     {

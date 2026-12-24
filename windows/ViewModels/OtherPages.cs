@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WVpn.Core;
@@ -8,13 +10,14 @@ namespace WVpn.ViewModels;
 public sealed partial class SubscriptionCard(SubscriptionsPage page, Subscription s) : ObservableObject
 {
     public Subscription Data => s;
-    public string Name => s.Name != "" ? s.Name : new Uri(s.Url).Host;
+    public string Name => s.Title;
     public string Facts => string.Join(" · ", new[]
     {
         Format.Servers(s.Servers),
         L.T("updated ", "обновлена ") + Format.Ago(s.LastUpdate),
         s.AutoUpdate ? L.T($"every {s.UpdateEvery} h", $"каждые {s.UpdateEvery} ч") : L.T("by hand", "вручную"),
-    });
+        s.UserAgent,
+    }.Where(x => !string.IsNullOrEmpty(x)));
     public string Expires => s.Expire == 0 ? "" : (Expired ? L.T("ended ", "закончилась ") : L.T("until ", "до ")) + Format.Date(s.Expire);
     public bool Expired => s.Expire != 0 && s.Expire < DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     public bool HasLimit => s.Total > 0;
@@ -22,15 +25,19 @@ public sealed partial class SubscriptionCard(SubscriptionsPage page, Subscriptio
     public string Usage => s.Total > 0
         ? $"{Format.Bytes(s.Upload + s.Download)} / {Format.Bytes(s.Total)}"
         : s.Upload + s.Download > 0 ? L.T("Used: ", "Израсходовано: ") + Format.Bytes(s.Upload + s.Download) : "";
+    public bool HasFacts => Usage != "" || Expires != "";
     public string Error => s.LastError ?? "";
     public string Announce => s.Announce ?? "";
     public bool HasSupport => !string.IsNullOrEmpty(s.SupportUrl);
-    [ObservableProperty] bool updating;
+    public bool HasWebPage => !string.IsNullOrEmpty(s.WebPageUrl);
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(UpdateText))] bool updating;
+    public string UpdateText => Updating ? L.T("Updating…", "Обновляется…") : L.Update;
 
     [RelayCommand] Task Update() => page.Update(this);
     [RelayCommand] void Edit() => page.Edit(this);
     [RelayCommand] void Delete() => page.Delete(this);
     [RelayCommand] void Support() => Installed.OpenLink(s.SupportUrl);
+    [RelayCommand] void WebPage() => Installed.OpenLink(s.WebPageUrl);
 }
 
 public sealed partial class SubscriptionsPage(Shell shell) : ObservableObject
@@ -72,7 +79,7 @@ public sealed partial class SubscriptionsPage(Shell shell) : ObservableObject
             Accept = async () =>
             {
                 await shell.Api.Put($"subscriptions/{c.Data.Id}",
-                    new SubscriptionBody(d.Name.Trim(), d.Url.Trim(), d.UserAgent, d.AutoUpdate, (int)(d.Hours ?? 0)), Json.Default.SubscriptionBody);
+                    new SubscriptionBody(d.Name.Trim(), d.Url.Trim(), d.UserAgent.Trim(), d.AutoUpdate, (int)(d.Hours ?? 0)), Json.Default.SubscriptionBody);
                 await Load();
                 await shell.Servers.Load();
             },
@@ -93,35 +100,62 @@ public sealed partial class SubscriptionsPage(Shell shell) : ObservableObject
     };
 }
 
-public sealed class LogRow
+/// <summary>A line of the log in columns, as web/src/pages/Logs.svelte splits it.</summary>
+public sealed partial class LogRow
 {
+    public string Raw { get; }
     public string Time { get; }
+    /// <summary>How bad it is: "Info", "Warning" and the like, or who says it.</summary>
+    public string Tag { get; } = "";
+    public string Module { get; } = "";
     public string Text { get; }
     public bool Bad { get; }
     public bool Warn { get; }
+    public bool Debug { get; }
     public bool Own { get; }
+
+    // "2026/12/18 11:58:55.259 [Info] [3344656998] app/dns: message"; the column on the left has the time
+    [GeneratedRegex(@"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d(?:\.\d+)? \[(\w+)\] (?:\[(\d+)\] )?(?:([\w./-]+): )?([\s\S]*)$")]
+    private static partial Regex Xray();
+    [GeneratedRegex("failed|error|cannot|can't", RegexOptions.IgnoreCase)]
+    private static partial Regex OwnTrouble();
+    [GeneratedRegex(@"\berror\b|failed|rejected", RegexOptions.IgnoreCase)]
+    private static partial Regex Trouble();
 
     public LogRow(LogLine l)
     {
-        Time = DateTimeOffset.FromUnixTimeMilliseconds(l.T).LocalDateTime.ToString("HH:mm:ss");
-        Text = l.Text;
-        Own = Text.StartsWith("[w-vpn] ");
-        if (Own) Text = Text[8..];
-        // Xray's own date and time: the column on the left has them
-        else if (Text.Length > 27 && Text[4] == '/' && Text[19] == '.' && Text[26] == ' ') Text = Text[27..];
-        Bad = Text.StartsWith("[Error]");
-        Warn = Text.StartsWith("[Warning]");
+        Raw = Text = l.Text;
+        Time = DateTimeOffset.FromUnixTimeMilliseconds(l.T).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        if (Raw.StartsWith("[w-vpn] ", StringComparison.Ordinal))
+        {
+            (Tag, Text) = ("w-vpn", Raw[8..]);
+            Bad = OwnTrouble().IsMatch(Text);
+            Own = !Bad;
+        }
+        else if (Xray().Match(Raw) is { Success: true } m)
+        {
+            Tag = m.Groups[1].Value.ToLowerInvariant();
+            (Bad, Warn, Debug) = (Tag == "error", Tag == "warning", Tag == "debug");
+            var conn = m.Groups[2].Value;
+            Module = m.Groups[3].Value;
+            if (Module != "") Module += (conn == "" ? "" : " #" + conn[Math.Max(0, conn.Length - 4)..]) + "  ";
+            Text = m.Groups[4].Value;
+        }
+        else Bad = Trouble().IsMatch(Raw);
     }
 }
 
 public sealed partial class LogsPage(Shell shell) : ObservableObject
 {
-    const int Keep = 2000;
+    const int Keep = 3000;
+    public Shell Shell => shell;
     public ObservableCollection<LogRow> Lines { get; } = [];
     [ObservableProperty] string filter = "";
     [ObservableProperty] bool isEmpty = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(PauseText))] bool paused;
+    public string PauseText => Paused ? L.LogResume : L.LogPause;
     readonly List<LogRow> all = [];
-    long last;
+    LogLine? last;
     bool loading;
 
     partial void OnFilterChanged(string value)
@@ -131,24 +165,38 @@ public sealed partial class LogsPage(Shell shell) : ObservableObject
         IsEmpty = Lines.Count == 0;
     }
 
-    bool Fits(LogRow l) => Filter == "" || l.Text.Contains(Filter, StringComparison.CurrentCultureIgnoreCase);
+    bool Fits(LogRow l) => Filter == "" || l.Raw.Contains(Filter, StringComparison.CurrentCultureIgnoreCase);
+
+    [RelayCommand]
+    async Task Pause()
+    {
+        Paused = !Paused;
+        await Load();
+    }
+
+    /// <summary>Takes away what is here; new lines still come.</summary>
+    [RelayCommand]
+    void Clear()
+    {
+        all.Clear();
+        Lines.Clear();
+        IsEmpty = true;
+    }
 
     public async Task Load()
     {
-        if (loading) return;
+        if (loading || Paused) return;
         loading = true;
         try
         {
-            var got = (await shell.Api.Get($"logs?since={last}", Json.Default.LogList)).Lines ?? [];
-            if (got.Count == 0 && last > 0)
-            {
-                // the service was restarted and counts from one again
-                if (((await shell.Api.Get("logs?since=0", Json.Default.LogList)).Lines ?? []) is [.., { N: var n }] && n < last) last = 0;
-                return;
-            }
+            // from the last known line on. If it is another one now, or gone, the service was restarted and counts from one again
+            var got = await Since(last == null ? 0 : last.N - 1);
+            if (last != null && (got.Count == 0 || got[0].N == last.N && got[0].T != last.T)) got = await Since(0);
+            else if (last != null && got[0].N == last.N) got.RemoveAt(0);
+            if (Paused) return;
             foreach (var l in got)
             {
-                last = l.N;
+                last = l;
                 var row = new LogRow(l);
                 all.Add(row);
                 if (Fits(row)) Lines.Add(row);
@@ -164,5 +212,7 @@ public sealed partial class LogsPage(Shell shell) : ObservableObject
         finally { loading = false; }
     }
 
-    public string Everything => string.Join(Environment.NewLine, Lines.Select(l => $"{l.Time} {l.Text}"));
+    async Task<List<LogLine>> Since(long n) => (await shell.Api.Get($"logs?since={n}", Json.Default.LogList)).Lines ?? [];
+
+    public string Everything => string.Join(Environment.NewLine, Lines.Select(l => $"{l.Time} {l.Raw}"));
 }

@@ -47,6 +47,7 @@ public partial class App : Application
             hub = new Hub(new Api(), prefs);
             shell = hub.Pc;
             shell.HandOver = HandOver;
+            Dispatcher.UIThread.UnhandledException += Fault;
             hub.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Hub.Current) && window != null) window.DataContext = hub.Current; };
             // later: the choice comes from a list of the very view that may be replaced
             shell.Settings.LookChanged = texts => Dispatcher.UIThread.Post(() =>
@@ -66,6 +67,21 @@ public partial class App : Application
             if (!(l.Args ?? []).Contains("--tray")) Show();
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    string fault = "";
+    long faultAt = -60_000;
+
+    /// <summary>The last net: a mistake in one place must not take the whole window down.</summary>
+    void Fault(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        e.Handled = true;
+        var what = Program.Where(e.Exception);
+        // one that comes back with every frame is told once a minute
+        if (Environment.TickCount64 - faultAt < (what == fault ? 60_000 : 1000)) return;
+        (fault, faultAt) = (what, Environment.TickCount64);
+        Program.Note("window: " + what);
+        hub.Say(L.T("Something went wrong in the window. It goes on working.", "В окне что-то пошло не так. Оно продолжает работать."), true);
     }
 
     void Look(Prefs p)
@@ -92,6 +108,7 @@ public partial class App : Application
         window.Activate();
         if (hub.Current.HasService) _ = hub.Current.Reload();
         foreach (var d in hub.Devices) _ = d.Poll();
+        if (hub.Prefs.Trouble() is { Length: > 0 } t) hub.Say(t, true);
     }
 
     void Hide(object? sender, WindowClosingEventArgs e)
@@ -101,6 +118,12 @@ public partial class App : Application
         if (ReferenceEquals(sender, window)) window = null;
         hub.Visible = false;
         hub.Current.Dialog = null;
+        foreach (var d in hub.Devices)
+        {
+            // these held its list, and with that the whole window
+            d.Servers.Clock = null;
+            d.Servers.RowHeight = () => 54;
+        }
         Dispatcher.UIThread.Post(() => GC.Collect(2, GCCollectionMode.Aggressive), DispatcherPriority.Background);
     }
 

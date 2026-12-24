@@ -33,6 +33,8 @@ public sealed class SpeedChart : Control
     DispatcherTimer? timer;
     double top = 125_000;
     int run;
+    INotifyCollectionChanged? heard; // only while on the screen: the samples live longer than a window
+    bool there;
     Sample? hover;
     (Size, double) drawn;
     List<(Geometry Line, Geometry? Area)>? down, up;
@@ -44,7 +46,9 @@ public sealed class SpeedChart : Control
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        top = Top();
+        there = true;
+        Listen();
+        (down, top) = (null, Top());
         beat = Backdrop.Of(this);
         if (beat != null) beat.Changed += InvalidateVisual;
         timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => { if (beat is not { Moving: true }) InvalidateVisual(); });
@@ -56,14 +60,22 @@ public sealed class SpeedChart : Control
         base.OnDetachedFromVisualTree(e);
         if (beat != null) beat.Changed -= InvalidateVisual;
         timer?.Stop();
+        there = false;
+        Listen();
+    }
+
+    void Listen()
+    {
+        if (heard != null) heard.CollectionChanged -= Fresh;
+        heard = there ? Samples as INotifyCollectionChanged : null;
+        if (heard != null) heard.CollectionChanged += Fresh;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
         if (e.Property != SamplesProperty) return;
-        if (e.OldValue is INotifyCollectionChanged o) o.CollectionChanged -= Fresh;
-        if (e.NewValue is INotifyCollectionChanged n) n.CollectionChanged += Fresh;
+        Listen();
         top = Top();
         down = null;
         InvalidateVisual();

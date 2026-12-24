@@ -53,6 +53,7 @@ public sealed partial class Hub : ObservableObject
         current = Pc = new Shell(this, pc);
         Devices.Add(Pc);
         foreach (var r in prefs.Routers) Devices.Add(Make(r));
+        prefs.Failed += t => Say(t, true);
         Pc.IsCurrent = true;
     }
 

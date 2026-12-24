@@ -10,7 +10,7 @@
           <SolidColorBrush x:Key="Accent" Color="#4aa3ea" />
           <SolidColorBrush x:Key="OnAccent" Color="#041631" />
           <SolidColorBrush x:Key="Good" Color="#5ee39a" />
-          <SolidColorBrush x:Key="Warn" Color="#f2c14e" />
+          <SolidColorBrush x:Key="Warn" Color="#f2c14e" /><SolidColorBrush x:Key="WarnLine" Color="#4DF2C14E" /><SolidColorBrush x:Key="WarnWash" Color="#14F2C14E" />
           <SolidColorBrush x:Key="Bad" Color="#ff7b7b" />
           <SolidColorBrush x:Key="Up" Color="#b9a2ff" />
           <SolidColorBrush x:Key="Line" Color="#17ffffff" />
@@ -32,7 +32,7 @@
           <SolidColorBrush x:Key="Accent" Color="#1f6fd1" />
           <SolidColorBrush x:Key="OnAccent" Color="#ffffff" />
           <SolidColorBrush x:Key="Good" Color="#128040" />
-          <SolidColorBrush x:Key="Warn" Color="#93600f" />
+          <SolidColorBrush x:Key="Warn" Color="#93600f" /><SolidColorBrush x:Key="WarnLine" Color="#59B7791F" /><SolidColorBrush x:Key="WarnWash" Color="#24F2C14E" />
           <SolidColorBrush x:Key="Bad" Color="#c93030" />
           <SolidColorBrush x:Key="Up" Color="#7b5ce0" />
           <SolidColorBrush x:Key="Line" Color="#1a102a54" />

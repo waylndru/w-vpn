@@ -25,14 +25,15 @@
                       <TextBlock Classes="small muted" Text="{Binding Facts}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                      <Button Content="{x:Static l:L.WebPage}" Command="{Binding WebPageCommand}" IsVisible="{Binding HasWebPage}" />
                       <Button Content="{x:Static l:L.Support}" Command="{Binding SupportCommand}" IsVisible="{Binding HasSupport}" />
-                      <Button Content="{x:Static l:L.Update}" Command="{Binding UpdateCommand}" IsEnabled="{Binding !Updating}" />
+                      <Button Content="{Binding UpdateText}" Command="{Binding UpdateCommand}" IsEnabled="{Binding !Updating}" />
                       <Button Content="{x:Static l:L.Edit}" Command="{Binding EditCommand}" />
                       <Button Classes="danger" Content="{x:Static l:L.Delete}" Command="{Binding DeleteCommand}" />
                     </StackPanel>
                   </Grid>
                   <ProgressBar Value="{Binding Used}" IsVisible="{Binding HasLimit}" Height="6" />
-                  <Grid ColumnDefinitions="*,Auto">
+                  <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasFacts}">
                     <TextBlock Classes="small" Text="{Binding Usage}" />
                     <TextBlock Grid.Column="1" Classes="small muted" Classes.bad="{Binding Expired}" Text="{Binding Expires}" />
                   </Grid>

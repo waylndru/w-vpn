@@ -44,9 +44,9 @@ public sealed partial class SubscriptionDialog : Dialog
 {
     [ObservableProperty] string name = "";
     [ObservableProperty] string url = "";
+    [ObservableProperty] string userAgent = "";
     [ObservableProperty] bool autoUpdate = true;
     [ObservableProperty] decimal? hours = 0;
-    public string UserAgent { get; init; } = "";
 }
 
 /// <summary>One device, this PC or a router: its status poll, pages and dialogs.</summary>
@@ -93,6 +93,8 @@ public sealed partial class Shell : ObservableObject
     public Balancer Balancer { get; } = new();
     [ObservableProperty] string downTotal = "", upTotal = "", uptime = "";
     [ObservableProperty] string otherVersion = "";
+    /// <summary>A router with the password everyone knows; this PC has none.</summary>
+    [ObservableProperty] bool defaultPass;
 
     public object PageModel => Page switch
     {
@@ -152,10 +154,41 @@ public sealed partial class Shell : ObservableObject
     public string NoAnswer => IsRouter ? L.T($"{Name} does not answer", $"{Name} не отвечает") : L.T("The service does not answer", "Служба не отвечает");
 
     /// <summary>Whether this device is on the screen; otherwise only its state is asked for.</summary>
-    public bool Visible { get; set; }
+    public bool Visible
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (value && seen) _ = CatchUp();
+        }
+    }
+
+    /// <summary>Back on the screen: what the window gathered itself has a hole.</summary>
+    async Task CatchUp()
+    {
+        await Poll();
+        await LoadSpeed();
+    }
+
+    /// <summary>The last 5 minutes from the service, whole.</summary>
+    async Task LoadSpeed()
+    {
+        if (!IsOn) return;
+        try
+        {
+            var h = await Api.Get("traffic/history", Json.Default.SpeedHistory);
+            if (!IsOn) return;
+            var shift = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - h.Now;
+            Speed.Clear();
+            foreach (var s in (h.Samples ?? []).TakeLast(150)) Speed.Add(s with { T = s.T + shift });
+        }
+        catch (Exception e) when (e is ApiException or NoServiceException or OperationCanceledException or global::System.Text.Json.JsonException) { }
+    }
 
     readonly DispatcherTimer timer;
-    bool polling, seen;
+    bool polling, seen, stopped;
     DateTime switchingUntil, downSince;
 
     public Shell(Hub hub, Api api, Router? router = null, RouterLink? link = null)
@@ -178,8 +211,9 @@ public sealed partial class Shell : ObservableObject
 
     public void Stop()
     {
+        stopped = true;
         timer.Stop();
-        link?.Dispose();
+        link?.Dispose(); // what still runs on it ends quietly
     }
 
     /// <summary>The window has turned to this device.</summary>
@@ -219,7 +253,7 @@ public sealed partial class Shell : ObservableObject
 
     public async Task Poll()
     {
-        if (polling) return;
+        if (polling || stopped) return;
         polling = true;
         try
         {
@@ -232,6 +266,7 @@ public sealed partial class Shell : ObservableObject
                 asked = presses;
                 st = await Api.Get("status", Json.Default.Status);
             } while (asked != presses);
+            if (stopped) return;
             if (IsRouter) Answered();
             if (pressed) return;
             Show(st);
@@ -241,14 +276,16 @@ public sealed partial class Shell : ObservableObject
             {
                 seen = true;
                 await Reload();
+                if (Speed.Count < 2) await LoadSpeed();
                 if (Page is Page.Routes or Page.Settings) OnPageChanged(Page);
             }
         }
+        catch (Exception) when (stopped) { }
         catch (Exception e) when (IsRouter && e is ApiException or global::System.Text.Json.JsonException)
         {
             Refused(e is ApiException ? e.Message : L.T("Something answers there, but it is not w-vpn", "По этому адресу отвечает не w-vpn"), e is SignInException);
         }
-        catch (NoServiceException)
+        catch (Exception e) when (e is NoServiceException or OperationCanceledException)
         {
             // a restart of the service takes a moment: no alarm for that
             if (downSince == default) downSince = DateTime.UtcNow;
@@ -265,6 +302,7 @@ public sealed partial class Shell : ObservableObject
     {
         (seen, problem, wrongPassword) = (false, why, password);
         State = VpnState.NoService;
+        Speed.Clear(); // the service knows what is missing: asked for when it is back
         OnPropertyChanged(nameof(ServiceTitle));
         OnPropertyChanged(nameof(ServiceText));
         OnPropertyChanged(nameof(ServiceButton));
@@ -281,6 +319,7 @@ public sealed partial class Shell : ObservableObject
     {
         downSince = default;
         Status = st;
+        DefaultPass = IsRouter && st.DefaultPass;
         var up = st.Enabled && st.Xray.Running;
         // changing the server restarts Xray: that is not a disconnect
         var steady = IsOn && st.Enabled && DateTime.UtcNow < switchingUntil;
@@ -327,13 +366,6 @@ public sealed partial class Shell : ObservableObject
         await Servers.Load();
         await Subscriptions.Load();
         await Settings.Load();
-        if (IsOn && Speed.Count < 2)
-        {
-            var h = await Api.Get("traffic/history", Json.Default.SpeedHistory);
-            var shift = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - h.Now;
-            Speed.Clear();
-            foreach (var s in (h.Samples ?? []).TakeLast(150)) Speed.Add(s with { T = s.T + shift });
-        }
     });
 
     public static string Version =>
@@ -445,13 +477,17 @@ public sealed partial class Shell : ObservableObject
             await action();
             return true;
         }
+        catch (Exception) when (stopped) { }
         catch (NoServiceException) { Say(NoAnswer, true); }
         catch (Exception e) when (e is ApiException or TaskCanceledException or global::System.Text.Json.JsonException) { Say(e.Message, true); }
         return false;
     }
 
     // a message about a device that is no longer on the screen says which one
-    public void Say(string text, bool bad = false) => Hub.Say(IsCurrent ? text : $"{Name}: {text}", bad);
+    public void Say(string text, bool bad = false)
+    {
+        if (!stopped) Hub.Say(IsCurrent ? text : $"{Name}: {text}", bad);
+    }
 
     [RelayCommand]
     void Dismiss() { if (Dialog is { Busy: false }) Dialog = null; }

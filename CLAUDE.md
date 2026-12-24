@@ -1,7 +1,8 @@
 # w-vpn-mikrotik
 
-Xray VPN client for RouterOS containers: a Go service with an embedded Svelte UI. It runs on small routers, so
-RAM, CPU, new processes and writes to the USB flash all count. This file is public: no private data in it.
+Xray VPN client in two forms: a RouterOS container (a Go service with an embedded Svelte UI) and a Windows 11 app
+(the same service with a native window). The container runs on small routers, so RAM, CPU, new processes and writes to
+the USB flash all count. This file is public: no private data in it.
 
 ## Layout
 
@@ -11,7 +12,7 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
 - `backend/internal/xray`: config builder, supervisor (`process.go`), log buffer, delay tests, Xray versions.
 - `backend/internal/store`: the state, one JSON file. `sub`, `links`: subscriptions and share links.
   `netsetup`: ip rules and the kill switch. `geostore`: geo files of the configs. `fsx`: file writes that survive a power cut.
-- Windows app (in progress): `w-vpn-service.exe` is this backend: `main_windows.go` (commands, wiring),
+- Windows app: `w-vpn-service.exe` is this backend: `main_windows.go` (commands, wiring),
   `internal/desktop` (service, system proxy, kill switch, pipe, uplink), `internal/xray/desktop.go` (its inbounds).
   `xray.Desktop` is nil on a router. The app and the routers are independent. Ideas: `docs/windows-app-ideas.md`.
 - `windows/`: its window and tray, `w-vpn.exe` (C#, Avalonia, no web page inside). It runs without administrator
@@ -52,7 +53,9 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
 
 - `./dev-go.sh go vet ./...`, `./dev-go.sh gofmt -l .`, `./dev-go.sh go test ./internal/<changed>`.
 - The Windows part is compiled only with `./dev-go.sh env GOOS=windows go vet ./...`; `./build-windows.sh <version>`
-  makes the archive in `out/`. `windows/shots.sh` draws the window's pages to `out/shots` with made-up data.
+  makes the archive and its `.sha256` in `out/`. `windows/shots.sh` checks the window and draws its pages to `out/shots`
+  with made-up data.
+- A new package in the Windows app: `THIRD-PARTY-NOTICES.md`, and `docs/licenses` if it comes without its licence text.
 - `./dev-node.sh npm run check`, `./dev-node.sh npm run build`.
 - During development test only what changed. The full set runs in CI on a release tag.
 - Test build: `docker build --build-arg VERSION=x.y.z-test -t w-vpn:test .`, run with `--cap-add NET_ADMIN
@@ -60,8 +63,17 @@ RAM, CPU, new processes and writes to the USB flash all count. This file is publ
 
 ## Release
 
+The container and the app share one version, one tag and one GitHub Release. A fix in only one of them raises both, and
+the notes say so ("nothing changes for routers").
+
 1. `git fetch --tags`; check that `vX.Y.Z` is free (tags, GitHub Releases, Docker Hub).
 2. Write `docs/releases/vX.Y.Z.md`: short English bullets on what a user notices. Have it approved.
-3. Commit on main, `git tag -a vX.Y.Z -m vX.Y.Z`, push main and the tag.
-4. CI on the tag: all tests → images (`X.Y.Z`, `X.Y`, `latest`) → GitHub Release from the notes.
-5. Check the run, the Release and the Docker Hub tags.
+3. If the Windows build or the workflow changed: run the workflow by hand on main (`gh workflow run build.yml`). It
+   builds only the Windows app, as an artifact of the run, and publishes nothing.
+4. Commit on main, `git tag -a vX.Y.Z -m vX.Y.Z`, push main and the tag.
+5. CI on the tag: all tests and the Windows app → images (`X.Y.Z`, `X.Y`, `latest`) → GitHub Release from the notes with
+   `w-vpn-windows-X.Y.Z.zip` and `.sha256`. If the tests or the Windows build fail, no image is pushed.
+6. Check the run, the Release with its two files, and the Docker Hub tags.
+
+Test builds of the app: tag `windows-vX.Y.Z-beta.N`, `./build-windows.sh X.Y.Z-beta.N`, and by hand a GitHub pre-release
+with the two files. Never a `v*` tag for a test: every `v*` moves `latest`, which routers update to.

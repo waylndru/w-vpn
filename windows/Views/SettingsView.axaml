@@ -47,8 +47,8 @@
         <c:Glass>
           <StackPanel Margin="18,16" Spacing="12">
             <TextBlock Classes="h2" Text="{x:Static l:L.Tests}" />
-            <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{x:Static l:L.AutoTest}" VerticalAlignment="Center" />
-              <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoTest}" AutomationProperties.Name="{x:Static l:L.AutoTest}" /></Grid>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><StackPanel Spacing="2"><TextBlock Text="{x:Static l:L.AutoTest}" /><TextBlock Classes="small muted" Text="{x:Static l:L.AutoTestHint}" TextWrapping="Wrap" /></StackPanel>
+              <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoTest}" AutomationProperties.Name="{x:Static l:L.AutoTest}" VerticalAlignment="Center" /></Grid>
             <Grid ColumnDefinitions="*,130" IsVisible="{Binding AutoTest}"><TextBlock Text="{x:Static l:L.AutoTestEvery}" VerticalAlignment="Center" />
               <NumericUpDown Grid.Column="1" Value="{Binding AutoTestMinutes}" Minimum="1" Maximum="1440" FormatString="0" /></Grid>
             <Grid ColumnDefinitions="*,Auto">
@@ -110,9 +110,11 @@
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
               <ComboBox ItemsSource="{Binding Versions}" SelectedItem="{Binding Version}" IsEnabled="{Binding !CoreBusy}" HorizontalAlignment="Stretch" AutomationProperties.Name="{x:Static l:L.CoreTitle}" />
               <Button Grid.Column="1" Content="{Binding CoreButton}" Command="{Binding SwitchCoreCommand}" IsEnabled="{Binding CanSwitch}" />
-              <Button Grid.Column="2" Content="{x:Static l:L.CoreCheck}" Command="{Binding CheckCoreCommand}" IsEnabled="{Binding !CoreBusy}" />
+              <Button Grid.Column="2" Content="{Binding CheckText}" Command="{Binding CheckCoreCommand}" IsEnabled="{Binding !CoreBusy}" />
             </Grid>
+            <TextBox Text="{Binding OtherVersion}" PlaceholderText="v26.11.9" IsVisible="{Binding IsOther}" IsEnabled="{Binding !CoreBusy}" AutomationProperties.Name="{x:Static l:L.CoreOther}" />
             <TextBlock Classes="small muted" Text="{Binding CoreNote}" TextWrapping="Wrap" IsVisible="{Binding CoreNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Classes="small bad" Text="{Binding CoreError}" TextWrapping="Wrap" IsVisible="{Binding CoreError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
         </c:Glass>
 

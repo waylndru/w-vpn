@@ -53,8 +53,8 @@ public static class Program
                     else MustQuit?.Invoke();
             }) { IsBackground = true }.Start();
         }
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Note("crash: " + e.ExceptionObject);
-        TaskScheduler.UnobservedTaskException += (_, e) => Note("" + e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Note("crash: " + Where(e.ExceptionObject as Exception));
+        TaskScheduler.UnobservedTaskException += (_, e) => Note(Where(e.Exception));
         App().StartWithClassicDesktopLifetime(args);
     }
 
@@ -72,6 +72,14 @@ public static class Program
                 if (seen.Add(name.Name ?? ""))
                     try { next.Enqueue(Assembly.Load(name)); }
                     catch (Exception e) when (e is IOException or BadImageFormatException) { }
+    }
+
+    /// <summary>What and where, without the messages: they may name an address or quote a key.</summary>
+    public static string Where(Exception? e)
+    {
+        var all = new List<string>();
+        for (; e != null; e = e.InnerException) all.Add($"{e.GetType()} 0x{e.HResult:x8}{Environment.NewLine}{e.StackTrace}");
+        return string.Join(Environment.NewLine, all);
     }
 
     /// <summary>What went wrong in the window itself: %LocalAppData%\w-vpn\window.log, never longer than 64 KB.</summary>
