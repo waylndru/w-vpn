@@ -247,6 +247,11 @@ static class RouterChecks
         Saved("Save again");
         Is(In("userAgent", "\"c\"") && !page.Dirty, "the second Save");
 
+        // a router up to 0.6.0 does not send its own User-Agent
+        page.AgentCommand.Execute("");
+        Is(page.UserAgent == "w-vpn-mikrotik/0.5.1", "the own User-Agent of an old router: " + page.UserAgent);
+        page.UserAgent = "c";
+
         // refused: a switch goes back, text stays
         home.Refuses = true;
         page.AutoTest = true;

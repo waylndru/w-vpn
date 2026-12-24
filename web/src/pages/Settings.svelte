@@ -4,6 +4,7 @@
   import { ok, fail } from '../lib/toast.svelte.js';
   import { ask } from '../lib/confirm.svelte.js';
   import { bytes, ago } from '../lib/format.js';
+  import { copyText } from '../lib/clipboard.js';
   import { putSettings } from '../lib/settings.js';
   import { tr, lang, setLang } from '../lib/i18n.svelte.js';
   import { theme, setTheme } from '../lib/theme.svelte.js';
@@ -29,7 +30,7 @@
   ];
 
   // the fields written by hand; routing and DNS rules belong to another page
-  const fields = ['dnsPort', 'proxyPort', 'mtu', 'testUrl', 'testTimeout', 'autoTestMinutes', 'userAgent', 'hwid', 'deviceModel', 'deviceOs', 'osVersion', 'geoipUrl', 'geositeUrl'];
+  const fields = ['dnsPort', 'proxyPort', 'mtu', 'testUrl', 'testTimeout', 'autoTestMinutes', 'userAgent', 'deviceModel', 'deviceOs', 'osVersion', 'geoipUrl', 'geositeUrl'];
   const changed = $derived(s && saved ? fields.filter((k) => s[k] !== saved[k]) : []);
 
   async function load() {
@@ -69,17 +70,6 @@
       s[key] = saved[key];
       fail(e);
     }
-  }
-
-  async function newHWID() {
-    const yes = await ask({
-      title: tr('A new HWID?', 'Новый HWID?'),
-      text: tr('The panel will count it as a new device.', 'Панель посчитает его новым устройством.'),
-      accept: tr('Make a new one', 'Создать новый'),
-    });
-    if (!yes) return;
-    const b = crypto.getRandomValues(new Uint8Array(8));
-    s.hwid = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
   }
 
   async function updateGeo() {
@@ -129,7 +119,7 @@
       const data = JSON.parse(await file.text());
       const yes = await ask({
         title: tr('Restore from this file?', 'Восстановить из этого файла?'),
-        text: tr('It replaces all servers, subscriptions and settings. The HWID of this device stays.', 'Он заменит все серверы, подписки и настройки. HWID этого устройства останется.'),
+        text: tr('It replaces all servers, subscriptions and settings. The HWID of this device stays. If the file is from the other kind of device (a router or a PC), the connection settings and the name of this device stay too.', 'Он заменит все серверы, подписки и настройки. HWID этого устройства останется. Если файл с устройства другого типа (роутер или компьютер), останутся и настройки подключения, и имя этого устройства.'),
         accept: tr('Restore', 'Восстановить'),
         danger: true,
       });
@@ -213,13 +203,13 @@
     <label class="field">User-Agent <input bind:value={s.userAgent} /></label>
     <div class="presets">
       {#each uaPresets as [label, value]}
-        <button class="small" onclick={() => (s.userAgent = value || `w-vpn-mikrotik/${system?.version || 'dev'}`)}>{label}</button>
+        <button class="small" onclick={() => (s.userAgent = value || system?.ownUserAgent || `w-vpn-mikrotik/${system?.version || 'dev'}`)}>{label}</button>
       {/each}
     </div>
     <Switch bind:checked={s.sendHwid} onchange={() => flip('sendHwid')} title={tr('Send the HWID', 'Отправлять HWID')} />
     {#if s.sendHwid}
       <div class="grid2">
-        <div class="field"><label for="hwid">HWID</label><span class="row tight"><input id="hwid" bind:value={s.hwid} /><button onclick={newHWID}>{tr('New', 'Новый')}</button></span></div>
+        <div class="field"><label for="hwid">HWID</label><span class="row tight"><input id="hwid" value={s.hwid} readonly /><button onclick={() => copyText(s.hwid).then(() => ok(tr('Copied', 'Скопировано')), fail)}>{tr('Copy', 'Скопировать')}</button></span></div>
         <label class="field">{tr('Device model', 'Модель устройства')} <input bind:value={s.deviceModel} /></label>
         <label class="field">{tr('System', 'Система')} <input bind:value={s.deviceOs} /></label>
         <label class="field">{tr('System version', 'Версия системы')} <input bind:value={s.osVersion} /></label>
@@ -264,8 +254,8 @@
     <h3>{tr('Backup', 'Резервная копия')}</h3>
     <p class="muted small">
       {tr(
-        'Servers, subscriptions and settings in one file. It holds addresses and keys: do not share it. The HWID stays out of it.',
-        'Серверы, подписки и настройки одним файлом. Внутри адреса и ключи, никому его не отдавайте. HWID в него не входит.',
+        'Servers, subscriptions and settings in one file, for w-vpn on a router and on a PC. It holds addresses and keys: do not share it. The HWID stays out of it.',
+        'Серверы, подписки и настройки одним файлом, для w-vpn и на роутере, и на компьютере. Внутри адреса и ключи, никому его не отдавайте. HWID в него не входит.',
       )}
     </p>
     <div class="row">

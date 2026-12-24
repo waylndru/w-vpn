@@ -104,10 +104,11 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     public bool HasProxy => Mode != "tun";
     public string ModeHint => Mode switch
     {
-        "proxy" => L.T("Browsers and the programs that follow the Windows proxy setting.", "Браузеры и программы, которые слушаются настройки прокси в Windows."),
-        "both" => L.T("All programs, and the Windows proxy setting as well.", "Все программы, и вдобавок настройка прокси в Windows."),
-        _ => L.T("All programs. The local network stays direct.", "Все программы. Локальная сеть остаётся напрямую."),
-    };
+        "proxy" => L.T("Only browsers and programs that follow the Windows proxy setting. The rest go direct.",
+                       "Только браузеры и программы, которые слушаются прокси Windows. Остальные идут напрямую."),
+        "both" => L.T("TUN and the system proxy together.", "TUN и системный прокси вместе."),
+        _ => L.T("All traffic of the PC. Right for almost everybody.", "Весь трафик компьютера. Подходит почти всем."),
+    } + " " + L.T("The local network always stays direct.", "Локальная сеть всегда остаётся напрямую.");
     public string KillHint => Mode == "proxy"
         ? L.T("Blocks the internet if the VPN drops. In this mode it only holds back the programs that use the proxy; the rest go direct anyway.",
               "Блокирует интернет, если VPN упал. В этом режиме удержит только программы, которые ходят через прокси: остальные и так идут напрямую.")
@@ -266,19 +267,8 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     void OpenWeb() => Installed.OpenLink(shell.Router?.Address);
 
     [RelayCommand]
-    void Agent(string name) => UserAgent = name != "" ? name : $"w-vpn-mikrotik/{shell.System?.Version ?? "dev"}";
-
-    [RelayCommand]
-    void NewHwid() => shell.Dialog = new ConfirmDialog
-    {
-        Title = L.T("A new HWID?", "Новый HWID?"), AcceptText = L.T("Make a new one", "Создать новый"),
-        Text = L.T("The panel will count it as a new device. It is in force after Save.", "Панель посчитает его новым устройством. Заработает после сохранения."),
-        Accept = () =>
-        {
-            Hwid = Convert.ToHexStringLower(global::System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
-            return Task.CompletedTask;
-        },
-    };
+    void Agent(string name) => UserAgent = name != "" ? name
+        : shell.System?.OwnUserAgent ?? $"w-vpn-mikrotik/{shell.System?.Version ?? "dev"}"; // a router up to 0.6.0 names only its version
 
     [RelayCommand]
     Task Running() => shell.Try(async () =>
@@ -409,10 +399,8 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
     public void Restore(string text) => shell.Dialog = new ConfirmDialog
     {
         Title = L.T("Restore from this file?", "Восстановить из этого файла?"), AcceptText = L.T("Restore", "Восстановить"), Danger = true,
-        Text = shell.IsRouter ? L.T("It replaces all servers, subscriptions and settings of the router. Its HWID stays.",
-            "Он заменит все серверы, подписки и настройки роутера. Его HWID останется.")
-            : L.T("It replaces all servers, subscriptions and settings. The mode, the kill switch and the HWID of this PC stay.",
-            "Он заменит все серверы, подписки и настройки. Режим, kill switch и HWID этого компьютера останутся."),
+        Text = L.T("It replaces all servers, subscriptions and settings. The HWID of this device stays. If the file is from the other kind of device (a router or a PC), the connection settings and the name of this device stay too.",
+            "Он заменит все серверы, подписки и настройки. HWID этого устройства останется. Если файл с устройства другого типа (роутер или компьютер), останутся и настройки подключения, и имя этого устройства."),
         Accept = async () =>
         {
             JsonText.Check(text, L.T("The file", "Файл"));

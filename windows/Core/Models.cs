@@ -34,7 +34,7 @@ public record LogList(List<LogLine>? Lines);
 public record LogLine(long N, long T, string Text);
 
 public record SystemInfo(string Version, string XrayVersion, Dictionary<string, GeoFile>? Geo, List<GeoBrought>? GeoBrought,
-    string? LanIface, string? ContainerIp);
+    string? LanIface, string? ContainerIp, string? OwnUserAgent);
 public record GeoFile(long Size, long Modified);
 /// <summary>A geo file that servers bring themselves; no size: not downloaded yet.</summary>
 public record GeoBrought(string File, string Host, List<string>? From, long Size, long Modified);

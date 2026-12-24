@@ -255,14 +255,16 @@ func (s *Server) tryChange(fn func(*store.State) error) ([]byte, error) {
 		return cfg, err
 	}
 	if checked {
-		return nil, s.applyWith(func(now []byte) error {
+		err = s.applyWith(func(now []byte) error {
 			if bytes.Equal(now, cfg) {
 				return s.mgr.Start(cfg)
 			}
 			return s.mgr.Apply(now)
 		})
+	} else {
+		err = s.apply()
 	}
-	if err := s.apply(); err != nil {
+	if err != nil {
 		return nil, fmt.Errorf("saved, but %w", err)
 	}
 	return nil, nil

@@ -462,7 +462,7 @@ func open(ctx context.Context, url string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "w-vpn-mikrotik")
+	req.Header.Set("User-Agent", "w-vpn")
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err

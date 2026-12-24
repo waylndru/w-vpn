@@ -206,6 +206,11 @@ public partial class SettingsView : UserControl
     // else Windows offers the folder the window was started in, System32 for one started at sign-in
     static Task<IStorageFolder?> Documents(IStorageProvider files) => files.TryGetWellKnownFolderAsync(WellKnownFolder.Documents);
 
+    async void CopyHwid(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is SettingsPage page) await Copying.Copy(this, page.Shell, page.Hwid, L.T("Copied", "Скопировано"));
+    }
+
     async void SaveBackup(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not SettingsPage page || TopLevel.GetTopLevel(this)?.StorageProvider is not { } files) return;

@@ -106,6 +106,7 @@ public static class Program
             Shot("add", new Fake(), then: s => s.Servers.AddCommand.Execute(null));
             Shot("sub-edit", new Fake(), Page.Subscriptions, s => s.Subscriptions.Cards[0].EditCommand.Execute(null));
             Shot("core-other", new Fake(), Page.Settings, s => { s.Settings.Version = s.Settings.Versions[^1]; s.Settings.OtherVersion = "v26.10.1"; }, h: 1950);
+            Shot("restore", new Fake(), Page.Settings, s => s.Settings.Restore("{}"), w: 760, h: 560);
             Shot("delete", new Fake(), then: s => { ((ServerRow)s.Servers.Rows[2]).DeleteCommand.Execute(null); s.Say("Ссылка скопирована"); s.Say("Germany: timeout", true); });
         }
     }
@@ -305,7 +306,7 @@ sealed class Fake : HttpMessageHandler
         {
             "status" => Status(),
             "system" => $$"""
-                {"lanIface":"eth0","containerIp":"192.168.88.5","version":"0.6.0","xrayVersion":"26.11.9","geo":{"geoip.dat":{"size":18146200,"modified":{{Now / 1000 - 90000}} },"geosite.dat":{"size":95398983,"modified":{{Now / 1000 - 90000}} } },
+                {"lanIface":"eth0","containerIp":"192.168.88.5","version":"{{Shell.Version}}","ownUserAgent":"w-vpn/{{Shell.Version}}/Windows","xrayVersion":"26.11.9","geo":{"geoip.dat":{"size":18146200,"modified":{{Now / 1000 - 90000}} },"geosite.dat":{"size":95398983,"modified":{{Now / 1000 - 90000}} } },
                 "geoBrought":[{"file":"geosite.dat","host":"example.com","from":["Мой провайдер"],"size":4100000,"modified":{{Now / 1000 - 5000}} },{"file":"extra.dat","host":"vpn.example.org","from":["vpn.example.org"],"size":0,"modified":0}]}
                 """,
             "core" => $$"""{"current":"v26.11.9","newest":"v26.12.22","updateAvailable":true,"versions":[{"version":"v26.12.22","published":{{Now / 1000}} },{"version":"v26.11.9","current":true,"local":true,"published":{{Now / 1000 - 3000000}} }]}""",
@@ -336,7 +337,7 @@ sealed class Fake : HttpMessageHandler
 
     string Status() => new JsonObject
     {
-        ["version"] = "0.6.0", ["enabled"] = On, ["guarded"] = On, ["selected"] = Empty ? null : Server(0),
+        ["version"] = Shell.Version, ["enabled"] = On, ["guarded"] = On, ["selected"] = Empty ? null : Server(0),
         ["defaultPass"] = true, ["xray"] = new JsonObject { ["running"] = On && Up, ["startedAt"] = Now / 1000 - 8130, ["lastError"] = Error },
         ["cpu"] = new JsonObject { ["ok"] = true, ["router"] = 12.4, ["xray"] = 3.1, ["cores"] = 4 },
         ["balancer"] = Balancer ? new JsonArray([.. Enumerable.Range(0, 7).Select(i => new JsonObject { ["tag"] = $"p{i}", ["name"] = $"Узел {i + 1}" })]) : null,

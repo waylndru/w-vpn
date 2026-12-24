@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -26,25 +27,26 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if in.DNSPort <= 0 || in.DNSPort > 65535 || in.ProxyPort <= 0 || in.ProxyPort > 65535 {
+	if !validPort(in.DNSPort) || !validPort(in.ProxyPort) {
 		writeErr(w, http.StatusBadRequest, "ports must be between 1 and 65535")
 		return
 	}
-	if in.MTU < 576 || in.MTU > 9000 {
+	if !validMTU(in.MTU) {
 		writeErr(w, http.StatusBadRequest, "MTU must be between 576 and 9000")
 		return
 	}
-	if in.AutoTestMinutes < 1 || in.AutoTestMinutes > 1440 {
+	if !validTestMinutes(in.AutoTestMinutes) {
 		writeErr(w, http.StatusBadRequest, "background tests run every 1 to 1440 minutes")
 		return
 	}
 	if xray.Desktop == nil {
 		in.Mode, in.KillSwitch = "", false
-	} else if !slices.Contains([]string{xray.ModeTun, xray.ModeProxy, xray.ModeBoth}, in.Mode) {
+	} else if !validMode(in.Mode) {
 		writeErr(w, http.StatusBadRequest, "mode must be tun, proxy or both")
 		return
 	}
 	err := s.change(func(st *store.State) error {
+		in.HWID = st.Settings.HWID // made once, for good: to the panel it is this device
 		st.Settings = in
 		return nil
 	})
@@ -55,12 +57,29 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-// OwnUserAgent keeps the default User-Agent at the running version; one the
-// user chose is left as it is.
+func validPort(n int) bool        { return n >= 1 && n <= 65535 }
+func validMTU(n int) bool         { return n >= 576 && n <= 9000 }
+func validTestMinutes(n int) bool { return n >= 1 && n <= 1440 }
+func validMode(m string) bool {
+	return slices.Contains([]string{xray.ModeTun, xray.ModeProxy, xray.ModeBoth}, m)
+}
+
+// platform is what w-vpn runs on.
+func platform() string {
+	if xray.Desktop != nil {
+		return "Windows"
+	}
+	return "RouterOS"
+}
+
+// Default User-Agents of this and older versions, on either platform.
+var defaultUserAgent = regexp.MustCompile(`^(w-vpn-mikrotik/[^\s;(/]+|w-vpn/[^\s;(/]+(/(Windows|RouterOS))?)$`)
+
+// OwnUserAgent keeps the default User-Agent at the running version and
+// platform; one the user chose is left as it is.
 func OwnUserAgent(ua, version string) string {
-	const own = "w-vpn-mikrotik/"
-	if ua == "" || (strings.HasPrefix(ua, own) && !strings.ContainsAny(ua, " ;(")) {
-		return own + version
+	if ua == "" || defaultUserAgent.MatchString(ua) {
+		return "w-vpn/" + version + "/" + platform()
 	}
 	return ua
 }

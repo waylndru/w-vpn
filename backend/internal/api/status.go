@@ -122,13 +122,15 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 		brought = append(brought, map[string]any{"file": a.File, "host": a.Host(), "from": a.From, "size": size, "modified": modified})
 	}
 	writeJSON(w, map[string]any{
-		"version":     s.Version,
-		"xrayVersion": s.env.Version(),
-		"lanIface":    s.net.LanIface,
-		"containerIp": s.net.ContainerIP(),
-		"gateway":     s.net.Gateway(),
-		"tun":         s.net.TunName,
-		"geo":         geo,
-		"geoBrought":  brought, // by the configs themselves
+		"version": s.Version,
+		// what "w-vpn" as the User-Agent stands for here
+		"ownUserAgent": OwnUserAgent("", s.Version),
+		"xrayVersion":  s.env.Version(),
+		"lanIface":     s.net.LanIface,
+		"containerIp":  s.net.ContainerIP(),
+		"gateway":      s.net.Gateway(),
+		"tun":          s.net.TunName,
+		"geo":          geo,
+		"geoBrought":   brought, // by the configs themselves
 	})
 }

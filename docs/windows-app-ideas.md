@@ -47,7 +47,7 @@ Tested on a virtual machine with two network adapters:
 
 - A change of network and no network at all, with and without the kill switch: the VPN comes back within seconds, nothing goes direct.
 - IPv6 past the VPN, watched on the gateway: nothing with the TUN, with or without the kill switch, also while Xray keeps
-  dying. In the "Browsers" mode IPv6 goes direct, as other programs do.
+  dying. In the "System proxy" mode IPv6 goes direct, as other programs do.
 - Signing out of Windows with the VPN on: Xray keeps running.
 - Sleep, on a real PC: after waking up the VPN is on and works.
 

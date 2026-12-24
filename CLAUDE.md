@@ -44,7 +44,9 @@ the USB flash all count. This file is public: no private data in it.
 - Xray gets its config on stdin; no config files on disk. Files are written with `fsx`.
 - Geo files a config brings (`geodata` in Xray JSON) live in `geostore`: one copy by content, hard links for each
   Xray. `Env.AssetDir` holds only the common pair. The Xray process updates its own links by the config's schedule.
-- A backup never holds or overwrites the HWID. `routing` headers of other apps (`happ://`, `incy://`) are ignored.
+- The HWID is random, made at the first start and never changed after that: not by settings, not by a backup, which does not
+  hold it either. A backup goes both ways between a router and a PC: what only one of them has or
+  what names the device (`backup.go`) is restored only on the same platform. A new such setting has to be added there. `routing` headers of other apps (`happ://`, `incy://`) are ignored.
 - Every test instance of Xray takes a slot from `Server.slots`.
 - Never log a subscription address or a key: use `subLabel`, `sub.Mask`. `[w-vpn]` lines are masked once more.
 - Remnawave templates run as written: only inbounds, log, stats, metrics and api are replaced.

@@ -46,8 +46,8 @@ routers, who can control it.
 Subscriptions are requested at `<url>/json` first: Remnawave answers that path with Xray JSON whatever its
 Response Rules say, so no rule for this client is needed. If the panel has access by path turned off (or the
 server is not Remnawave), the address is fetched as given; then a Response Rule matching the User-Agent
-(`w-vpn-mikrotik/<version>` by default, changeable in Settings) decides the format. HWID headers (`x-hwid`,
-`x-device-os`, `x-ver-os`, `x-device-model`) are sent by default, so the router counts as one device.
+(`w-vpn/<version>/RouterOS` or `w-vpn/<version>/Windows` by default, changeable in Settings) decides the format. HWID headers (`x-hwid`,
+`x-device-os`, `x-ver-os`, `x-device-model`) are sent by default, so the router or the PC counts as one device.
 
 ## Development
 

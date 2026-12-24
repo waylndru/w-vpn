@@ -75,10 +75,10 @@ public static class L
     public static string LogEmpty => T("Nothing here yet", "Здесь пока пусто");
 
     public static string Connection => T("Connection", "Подключение");
-    public static string ModeLabel => T("What goes through the VPN", "Что идёт через VPN");
-    public static string ModeTun => T("Whole PC", "Весь компьютер");
-    public static string ModeProxy => T("Browsers", "Браузеры");
-    public static string ModeBoth => T("Both ways", "Оба способа");
+    public static string ModeLabel => T("Mode", "Режим работы");
+    public static string ModeTun => "TUN";
+    public static string ModeProxy => T("System proxy", "Системный прокси");
+    public static string ModeBoth => T("Mixed", "Смешанный");
     public static string Kill => "Kill switch";
     public static string ProxyPort => T("Proxy port", "Порт прокси");
     public static string SystemTitle => T("System", "Система");
@@ -125,8 +125,8 @@ public static class L
     public static string CoreSwitch => T("Switch", "Сменить");
     public static string CoreCheck => T("Check for updates", "Проверить обновления");
     public static string BackupTitle => T("Backup", "Резервная копия");
-    public static string BackupHint => T("Servers, subscriptions and settings in one file, also for w-vpn on a router. It holds addresses and keys: do not share it. The HWID stays out of it.",
-        "Серверы, подписки и настройки одним файлом, подходит и для w-vpn на роутере. Внутри адреса и ключи, никому его не отдавайте. HWID в него не входит.");
+    public static string BackupHint => T("Servers, subscriptions and settings in one file, for w-vpn on a router and on a PC. It holds addresses and keys: do not share it. The HWID stays out of it.",
+        "Серверы, подписки и настройки одним файлом, для w-vpn и на роутере, и на компьютере. Внутри адреса и ключи, никому его не отдавайте. HWID в него не входит.");
     public static string BackupSave => T("Save to a file…", "Сохранить в файл…");
     public static string BackupLoad => T("Restore…", "Восстановить…");
     public static string ServerJson => T("Config (JSON)", "Конфиг (JSON)");
@@ -156,7 +156,6 @@ public static class L
     public static string ProxyHint => T("For devices and apps that use the VPN without changes to the routes of the router.", "Для устройств и программ, которым нужен VPN без изменения маршрутов на роутере.");
     public static string Mtu => T("MTU of the tunnel", "MTU туннеля");
     public static string TestTimeout => T("Seconds to wait for an answer", "Сколько секунд ждать ответа");
-    public static string HwidNew => T("New", "Новый");
     public static string DeviceModel => T("Device model", "Модель устройства");
     public static string DeviceOs => T("System", "Система");
     public static string OsVersion => T("System version", "Версия системы");
