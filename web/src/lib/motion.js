@@ -47,17 +47,32 @@ export function m(duration, easing = ease, extra = {}) {
 // goes when switching servers). Each change in height is paid back with the
 // same scroll, once, before the frame is painted. Scrolling never changes the
 // card's height, so the correction cannot feed back on itself. The browser's
-// own scroll anchoring is off (style.css), so nothing else corrects the same
-// change a second time.
+// own scroll anchoring is off (style.css), so it corrects the same change only
+// at the end of the page: a shorter page pulls the scroll back by itself, and
+// that part is not paid a second time.
 export function steadyBelow(node) {
   let last = node.getBoundingClientRect().height;
+  let y = window.scrollY;
+  // where the page stood before the card changed: a scroll seen while a change
+  // waits for the observer is the browser's own
+  const seen = () => {
+    if (node.getBoundingClientRect().height === last) y = window.scrollY;
+  };
   const ro = new ResizeObserver(() => {
     const r = node.getBoundingClientRect();
     const delta = r.height - last;
     last = r.height;
+    const pulled = Math.min(0, Math.max(delta, window.scrollY - y));
     // at the top of the page the change is in view: let it move things
-    if (delta && r.top < 0) window.scrollBy(0, delta);
+    if (delta && r.top + pulled < 0) window.scrollBy(0, delta - pulled);
+    y = window.scrollY;
   });
   ro.observe(node);
-  return { destroy: () => ro.disconnect() };
+  window.addEventListener('scroll', seen, { passive: true });
+  return {
+    destroy() {
+      ro.disconnect();
+      window.removeEventListener('scroll', seen);
+    },
+  };
 }
