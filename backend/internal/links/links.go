@@ -5,6 +5,7 @@ package links
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type Parsed struct {
@@ -77,11 +79,35 @@ func decodeB64(s string) ([]byte, error) {
 // DecodeB64 is exported for the subscription parser.
 func DecodeB64(s string) ([]byte, error) { return decodeB64(s) }
 
-func fragmentName(u *url.URL, fallback string) string {
-	if u.Fragment != "" {
-		return strings.TrimSpace(u.Fragment)
+// parseURL also returns the name after "#". It is taken off first: net/url
+// refuses the whole link for a "%" there that encodes nothing ("50% off").
+func parseURL(link string) (u *url.URL, name string, err error) {
+	link, name, _ = strings.Cut(link, "#")
+	if u, err = url.Parse(link); err != nil {
+		return nil, "", err
 	}
-	return fallback
+	if name = decodeName(name); name == "" {
+		name = u.Hostname()
+	}
+	return u, name, nil
+}
+
+func decodeName(s string) string {
+	var b strings.Builder
+	for i := range len(s) {
+		b.WriteByte(s[i])
+		if s[i] != '%' {
+			continue
+		}
+		if i+2 < len(s) {
+			if _, err := hex.DecodeString(s[i+1 : i+3]); err == nil {
+				continue
+			}
+		}
+		b.WriteString("25") // a plain percent sign
+	}
+	s, _ = url.PathUnescape(b.String())
+	return strings.TrimSpace(s)
 }
 
 func splitList(s string) []string {
@@ -136,6 +162,7 @@ type streamParams struct {
 	host, path, mode, serviceName string
 	authority, headerType, seed   string
 	multiMode                     bool
+	kcpMask                       bool // see kcpMasks
 	sni, fp, alpn                 string
 	pbk, sid, spx, pqv            string
 	ech, pcs, vcn                 string
@@ -153,6 +180,7 @@ func streamFromQuery(q url.Values, defSecurity string) streamParams {
 		authority:   q.Get("authority"),
 		headerType:  first(q, "headerType", "headertype"),
 		seed:        q.Get("seed"),
+		kcpMask:     q.Has("headerType") || q.Has("headertype") || q.Has("seed"),
 		sni:         first(q, "sni", "peer", "serverName"),
 		fp:          first(q, "fp", "fingerprint"),
 		alpn:        q.Get("alpn"),
@@ -311,16 +339,59 @@ func buildStream(p streamParams) (map[string]any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	if udp, _ := fm["udp"].([]any); network == "kcp" && len(udp) == 0 {
+		masks, err := kcpMasks(p)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(masks) > 0 {
+			if fm == nil {
+				fm = map[string]any{}
+			}
+			fm["udp"] = masks
+		}
+	}
 	if fm != nil {
 		ss["finalmask"] = fm
 	}
 	return ss, network, nil
 }
 
+// kcpHeaders are the header types of links by their names in Xray.
+var kcpHeaders = map[string]string{
+	"srtp": "srtp", "utp": "utp", "wechat-video": "wechat", "dtls": "dtls", "wireguard": "wireguard", "dns": "dns",
+}
+
+// kcpMasks is what mKCP's "header" and "seed" became in Xray 26.1.31: the
+// encryption with the seed, or a simple scrambling without one, and the header
+// around it (the last mask is the outermost).
+// The scrambling was always on before, and is off by default since. A link
+// tells which it is by naming the header or the seed, even as "none" or empty:
+// panels did so while servers had them. Today's put masks in "fm", and with
+// none on the server name nothing (streamParams.kcpMask).
+func kcpMasks(p streamParams) ([]any, error) {
+	if !p.kcpMask {
+		return nil, nil
+	}
+	mask := map[string]any{"type": "mkcp-legacy"}
+	if p.seed != "" {
+		mask["settings"] = map[string]any{"value": p.seed}
+	}
+	masks := []any{mask}
+	if p.headerType != "" && p.headerType != "none" {
+		h := kcpHeaders[p.headerType]
+		if h == "" {
+			return nil, fmt.Errorf("unsupported mKCP header %q", p.headerType)
+		}
+		masks = append(masks, map[string]any{"type": "mkcp-legacy", "settings": map[string]any{"header": h}})
+	}
+	return masks, nil
+}
+
 // ------------------------------------------------------------ protocols
 
 func parseVLESSTrojan(link, proto string) (*Parsed, error) {
-	u, err := url.Parse(link)
+	u, name, err := parseURL(link)
 	if err != nil {
 		return nil, err
 	}
@@ -353,14 +424,17 @@ func parseVLESSTrojan(link, proto string) (*Parsed, error) {
 			enc = "none"
 		}
 		settings["encryption"] = enc
-		if flow := q.Get("flow"); flow != "" && network == "raw" {
+		// Vision needs TLS or REALITY with no transport in between, which raw
+		// and mKCP give, or VLESS's own encryption, over any transport
+		bare := network == "raw" || network == "kcp" && sp.security == "tls"
+		if flow := q.Get("flow"); flow != "" && (bare || enc != "none") {
 			settings["flow"] = flow
 		}
 	} else {
 		settings["password"] = secret
 	}
 	return &Parsed{
-		Name:      fragmentName(u, host),
+		Name:      name,
 		Outbound:  map[string]any{"protocol": proto, "settings": settings, "streamSettings": stream},
 		Protocol:  proto,
 		Transport: network,
@@ -403,7 +477,7 @@ func parseVMess(link string) (*Parsed, error) {
 		host: str("host"), path: str("path"), headerType: str("type"),
 		sni: str("sni"), fp: str("fp"), alpn: str("alpn"),
 		serviceName: str("path"), mode: str("mode"),
-		pbk: str("pbk"), sid: str("sid"), spx: str("spx"),
+		pbk: str("pbk"), sid: str("sid"), spx: str("spx"), finalmask: str("fm"),
 	}
 	if sp.network == "" {
 		sp.network = "raw"
@@ -414,6 +488,15 @@ func parseVMess(link string) (*Parsed, error) {
 	if sp.network == "xhttp" || sp.network == "splithttp" {
 		sp.mode = str("type")
 		sp.extra = str("extra")
+	}
+	if sp.network == "kcp" || sp.network == "mkcp" {
+		sp.seed = str("path")
+		// "type" is always there. With no seed today's panels leave the path
+		// out and write the MTU, older ones and v2rayN never write that.
+		_, path := v["path"]
+		_, mtu := v["mtu"]
+		_, tti := v["tti"]
+		sp.kcpMask = path || !mtu && !tti || sp.headerType != "" && sp.headerType != "none"
 	}
 	stream, network, err := buildStream(sp)
 	if err != nil {
@@ -441,7 +524,7 @@ func parseSS(link string) (*Parsed, error) {
 	rest := link[len("ss://"):]
 	name := ""
 	if i := strings.Index(rest, "#"); i >= 0 {
-		name, _ = url.PathUnescape(rest[i+1:])
+		name = decodeName(rest[i+1:])
 		rest = rest[:i]
 	}
 	query := ""
@@ -481,17 +564,27 @@ func parseSS(link string) (*Parsed, error) {
 	if method == "" || password == "" || port <= 0 {
 		return nil, errors.New("ss: bad link")
 	}
-	if q, _ := url.ParseQuery(query); q.Get("plugin") != "" {
+	q, _ := url.ParseQuery(query)
+	if q.Get("plugin") != "" {
 		return nil, errors.New("ss: SIP003 plugins are not supported by Xray")
+	}
+	// not in the standard, but panels write a transport and TLS as for VLESS
+	stream, network, err := buildStream(streamFromQuery(q, "none"))
+	if err != nil {
+		return nil, fmt.Errorf("ss: %w", err)
 	}
 	if name == "" {
 		name = host
 	}
+	ob := map[string]any{"protocol": "shadowsocks",
+		"settings": map[string]any{"address": host, "port": port, "method": method, "password": password}}
+	security := stream["security"].(string)
+	if len(stream) > 2 || network != "raw" || security != "none" { // more than plain TCP
+		ob["streamSettings"] = stream
+	}
 	return &Parsed{
-		Name: name,
-		Outbound: map[string]any{"protocol": "shadowsocks",
-			"settings": map[string]any{"address": host, "port": port, "method": method, "password": password}},
-		Protocol: "shadowsocks", Transport: "raw", Security: "none", Address: host, Port: port,
+		Name: name, Outbound: ob,
+		Protocol: "shadowsocks", Transport: network, Security: security, Address: host, Port: port,
 	}, nil
 }
 
@@ -516,7 +609,7 @@ func cutPorts(link string) (rest, ports string) {
 
 func parseHysteria2(link string) (*Parsed, error) {
 	link, multiPort := cutPorts(link)
-	u, err := url.Parse(link)
+	u, name, err := parseURL(link)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +664,7 @@ func parseHysteria2(link string) (*Parsed, error) {
 		stream["finalmask"] = map[string]any{"udp": udpMasks}
 	}
 	return &Parsed{
-		Name: fragmentName(u, host),
+		Name: name,
 		Outbound: map[string]any{"protocol": "hysteria",
 			"settings":       map[string]any{"version": 2, "address": host, "port": port},
 			"streamSettings": stream},
@@ -580,7 +673,7 @@ func parseHysteria2(link string) (*Parsed, error) {
 }
 
 func parseSocks(link string) (*Parsed, error) {
-	u, err := url.Parse(link)
+	u, name, err := parseURL(link)
 	if err != nil {
 		return nil, err
 	}
@@ -592,7 +685,8 @@ func parseSocks(link string) (*Parsed, error) {
 	user := u.User.Username()
 	pass, hasPass := u.User.Password()
 	if user != "" && !hasPass {
-		if b, err := decodeB64(user); err == nil {
+		// base64 of user:pass; a plain name can look like base64 too
+		if b, err := decodeB64(user); err == nil && utf8.Valid(b) && strings.Contains(string(b), ":") {
 			user, pass, _ = strings.Cut(string(b), ":")
 		}
 	}
@@ -601,7 +695,7 @@ func parseSocks(link string) (*Parsed, error) {
 		settings["pass"] = pass
 	}
 	return &Parsed{
-		Name:     fragmentName(u, host),
+		Name:     name,
 		Outbound: map[string]any{"protocol": "socks", "settings": settings},
 		Protocol: "socks", Transport: "raw", Security: "none", Address: host, Port: port,
 	}, nil

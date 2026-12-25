@@ -74,3 +74,7 @@ export function subName(s) {
     return s.url;
   }
 }
+
+// Whether a subscription ends at all. The number is the panel's own: none, one
+// below zero and one beyond the year 9999 (milliseconds, "never") mean no end.
+export const ends = (expire) => expire > 0 && expire <= 253402300799;

@@ -68,10 +68,10 @@ func defaults(s *store.State) {
 	if len(cfg.LinkDNS) == 0 {
 		cfg.LinkDNS = []byte(xray.DefaultLinkDNS)
 	}
-	if cfg.TestURL == "" {
+	if !api.ValidTestURL(cfg.TestURL) { // older versions saved anything
 		cfg.TestURL = "https://www.gstatic.com/generate_204"
 	}
-	if cfg.TestTimeout == 0 {
+	if cfg.TestTimeout < 1 || cfg.TestTimeout > 300 {
 		cfg.TestTimeout = 10
 	}
 	if cfg.AutoTestMinutes <= 0 {

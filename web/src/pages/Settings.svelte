@@ -13,6 +13,8 @@
   import XrayCore from '../components/XrayCore.svelte';
   import Switch from '../components/Switch.svelte';
 
+  let { onRenamed = () => {} } = $props();
+
   let s = $state(null); // what the page shows
   let saved = $state(null); // what is in force
   let system = $state(null);
@@ -43,11 +45,16 @@
   }
   onMount(load);
 
+  // an emptied number goes as 0: the server says what it may be
+  const clean = (k) => (typeof saved[k] === 'number' ? Math.trunc(s[k]) || 0 : s[k].trim());
+
   async function store(keys) {
-    const part = Object.fromEntries(keys.map((k) => [k, typeof s[k] === 'string' ? s[k].trim() : s[k]]));
+    const shown = Object.fromEntries(keys.map((k) => [k, s[k]]));
+    const part = Object.fromEntries(keys.map((k) => [k, clean(k)]));
     await putSettings(part);
-    Object.assign(s, part);
     Object.assign(saved, part);
+    // what was typed meanwhile stays, not saved yet
+    for (const k of keys) if (s[k] === shown[k]) s[k] = part[k];
   }
 
   async function save() {
@@ -62,14 +69,19 @@
     }
   }
 
-  // a switch works at once, and goes back if it could not be saved
+  // a switch works at once, and goes back if it could not be saved; flipped
+  // again meanwhile, it waits for the last of its saves
+  const flips = {};
   async function flip(key) {
+    const n = (flips[key] = (flips[key] || 0) + 1);
+    const value = s[key];
     try {
-      await store([key]);
+      await putSettings({ [key]: value });
+      saved[key] = value;
     } catch (e) {
-      s[key] = saved[key];
       fail(e);
     }
+    if (flips[key] === n) s[key] = saved[key];
   }
 
   async function updateGeo() {
@@ -94,9 +106,11 @@
 
   async function changePassword() {
     if (pw.password !== pw.confirm) return fail(new Error(tr('The new passwords do not match', 'Новые пароли не совпадают')));
+    const name = pw.username.trim();
     try {
-      await api.post('/api/password', { username: pw.username, current: pw.current, password: pw.password });
+      await api.post('/api/password', { username: name, current: pw.current, password: pw.password });
       ok(tr('Password changed', 'Пароль изменён'));
+      if (name) onRenamed(name);
       pw = { username: '', current: '', password: '', confirm: '' };
     } catch (e) {
       fail(e);

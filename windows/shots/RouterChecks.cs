@@ -143,6 +143,13 @@ static class RouterChecks
         public bool Refuses;
         public int Saves, Waiting;
         public string GeoFrom = "";
+        public bool On, Up;
+        public int Polls, Listing;
+        /// <summary>The server that is chosen; the list and the choice can be held on their way, too.</summary>
+        public string Selected = "s0";
+        public TaskCompletionSource? HeldList, HeldChoice;
+        public readonly List<string> Renamed = [];
+        public long Expire;
         bool gone;
 
         protected override void Dispose(bool disposing) { gone = true; base.Dispose(disposing); }
@@ -153,10 +160,30 @@ static class RouterChecks
             var (code, text) = (200, "{}");
             switch (q.RequestUri!.AbsolutePath)
             {
-                case "/api/status": text = """{"version":"0.5.1","enabled":false,"xray":{"running":false}}"""; break;
+                case "/api/status":
+                    Polls++;
+                    text = new JsonObject
+                    {
+                        ["version"] = "0.5.1", ["enabled"] = On, ["guarded"] = On, ["selected"] = new JsonObject { ["id"] = Selected, ["name"] = Selected },
+                        ["xray"] = new JsonObject { ["running"] = On && Up, ["startedAt"] = 1 },
+                    }.ToJsonString();
+                    break;
+                case "/api/traffic/history": text = """{"now":9000,"samples":[{"t":1000,"down":1,"up":1},{"t":3000,"down":2,"up":1},{"t":5000,"down":3,"up":1}]}"""; break;
                 case "/api/system": text = """{"version":"0.5.1","xrayVersion":"1"}"""; break;
-                case "/api/servers": text = """{"servers":[]}"""; break;
-                case "/api/subscriptions": text = """{"subscriptions":[]}"""; break;
+                case "/api/servers":
+                    text = $$"""{"selectedId":"{{Selected}}","servers":[{"id":"s0","name":"by hand"},{"id":"s1","name":"of a panel","subId":"a"}]}""";
+                    if (HeldList is { } list)
+                    {
+                        Listing++;
+                        await list.Task;
+                    }
+                    break;
+                case "/api/servers/s1/select" or "/api/servers/s0/select":
+                    if (HeldChoice is { } choice) await choice.Task;
+                    Selected = q.RequestUri.AbsolutePath.Split('/')[3];
+                    break;
+                case "/api/servers/s0" or "/api/servers/s1": Renamed.Add(q.RequestUri.AbsolutePath[^2..] + await q.Content!.ReadAsStringAsync(ct)); break;
+                case "/api/subscriptions": text = $$"""{"subscriptions":[{"id":"a","name":"A","url":"http://x","expire":{{Expire}}}]}"""; break;
                 case "/api/geo/update":
                     GeoFrom = (string)Settings["geoipUrl"]!;
                     text = """{"changed":true}""";
@@ -277,5 +304,206 @@ static class RouterChecks
         Wait(shell.Reload(), "its reload");
         Is(!hub.Toasts.Except(said).Any() && shell.State != VpnState.NoService, "a removed router speaks");
         Console.WriteLine("page checks passed");
+    }
+
+    static Shell Open(Home home)
+    {
+        var prefs = new Prefs { Routers = [new() { Id = "1", Name = "Home", Address = "http://10.0.0.1:8080", User = "admin" }] };
+        var hub = new Hub(new Api(new Home()), prefs, r => new RouterLink(r.Address, r.User, "secret1", "", home)) { Visible = true };
+        hub.Open(hub.Devices[1]);
+        Until(() => hub.Current.Settings.UserAgent == "a", "a router");
+        Ask(hub.Current, home);
+        return hub.Current;
+    }
+
+    /// <summary>A whole poll, begun now: one that runs already does not count.</summary>
+    static void Ask(Shell shell, Home home)
+    {
+        var n = home.Polls;
+        Until(() => { Wait(shell.Poll(), "a poll"); return home.Polls > n; }, "a new poll");
+    }
+
+    static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    static void Idle(int ms)
+    {
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < ms; Thread.Sleep(1)) Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>The routing page saves to the same place as the settings page.</summary>
+    public static void Routing()
+    {
+        var home = new Home();
+        var shell = Open(home);
+        var page = shell.Routes;
+        Wait(page.Load(), "the rules");
+        void Hold() => home.Held = Gate();
+        void Free() { var h = home.Held!; home.Held = null; h.SetResult(); }
+        bool In(string key, string json) => home.Settings[key]?.ToJsonString() == json;
+        void Saved(string what) => Until(() => !page.Saving && !shell.Settings.Saving, what);
+        void Save()
+        {
+            Until(() => page.SaveCommand.CanExecute(null), "the end of Save");
+            page.SaveCommand.Execute(null);
+        }
+
+        // typed on during Save, in both editors
+        (page.Rules, page.Dns) = ("""{"a":1}""", """{"b":1}""");
+        Hold();
+        Save();
+        Until(() => home.Waiting == 1, "a held Save of the rules");
+        (page.Rules, page.Dns) = ("""{"a":2}""", """{"b":2}""");
+        Free();
+        Saved("Save of the rules");
+        Is(In("linkRouting", """{"a":1}""") && In("linkDns", """{"b":1}"""), "the rules that were sent: " + home.Settings);
+        Is(page.Rules == """{"a":2}""" && page.Dns == """{"b":2}""" && page.Dirty, "rules typed during Save");
+        Save();
+        Saved("the second Save of the rules");
+        Is(In("linkRouting", """{"a":2}""") && In("linkDns", """{"b":2}""") && !page.Dirty, "the second Save of the rules: " + home.Settings);
+
+        // another choice while one is being saved, and DNS that waits for Save
+        Hold();
+        page.Choice = 1;
+        Until(() => home.Waiting == 1, "a held choice");
+        page.Dns = """{"b":3}""";
+        page.Choice = 2;
+        Free();
+        Saved("two choices");
+        Is(page.Choice == 2 && home.Settings["linkRouting"]!.ToJsonString().Contains("geosite:ru-blocked"), $"the screen shows choice {page.Choice}, in force is {home.Settings["linkRouting"]}");
+        Is(In("linkDns", """{"b":2}""") && page.Dns == """{"b":3}""" && page.Dirty, "DNS typed during a choice");
+        page.UndoCommand.Execute(null);
+        Is(!page.Dirty && page.Choice == 2, "Cancel after a choice");
+
+        // refused: back to what is in force
+        home.Refuses = true;
+        page.Choice = 1;
+        Saved("a refused choice");
+        Is(page.Choice == 2 && !page.Dirty, "a refused choice");
+        home.Refuses = false;
+
+        // a switch and a choice at once, in either order: neither undoes the other
+        Hold();
+        shell.Settings.AutoTest = true;
+        page.Choice = 0;
+        Until(() => home.Waiting > 0, "a switch and a choice");
+        Idle(100);
+        Is(home.Waiting == 1, "two saves of the settings at once");
+        Free();
+        Saved("a switch and a choice");
+        Is(In("autoTest", "true") && !home.Settings["linkRouting"]!.ToJsonString().Contains("ru-blocked"), "a choice after a switch: " + home.Settings);
+        Hold();
+        page.Choice = 2;
+        shell.Settings.AutoTest = false;
+        Until(() => home.Waiting > 0, "a choice and a switch");
+        Idle(100);
+        Free();
+        Saved("a choice and a switch");
+        Is(In("autoTest", "false") && home.Settings["linkRouting"]!.ToJsonString().Contains("ru-blocked"), "a switch after a choice: " + home.Settings);
+        Console.WriteLine("routing checks passed");
+    }
+
+    /// <summary>The server list: odd dates of a panel, names, and a choice while the list is on its way.</summary>
+    public static void Lists()
+    {
+        // whatever number comes, the texts are made
+        foreach (var t in new[] { long.MinValue, -62135596801, -1, 0, 1, 253402300799, 253402300800, 1767225600000, long.MaxValue })
+            _ = Format.Date(t) + Format.Time(t) + Format.Duration(t) + Format.Ago(t);
+
+        var home = new Home { On = true, Up = true };
+        var shell = Open(home);
+        var page = shell.Servers;
+        var soon = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1_000_000;
+        foreach (var (expire, shown, ended) in new[] { (0L, false, false), (soon, true, false), (1000, true, true), (253402300799, true, false),
+            (253402300800, false, false), (soon * 1000, false, false), (long.MaxValue, false, false), (-1, false, false), (long.MinValue, false, false) })
+        {
+            home.Expire = expire;
+            Wait(page.Load(), "the list");
+            Wait(shell.Subscriptions.Load(), "the subscriptions");
+            var (g, c) = (page.Rows.OfType<GroupRow>().First(), shell.Subscriptions.Cards[0]);
+            Is(g.Until != "" == shown && g.Ended == ended, $"the list, a subscription until {expire}: \"{g.Until}\", ended {g.Ended}");
+            Is(c.Expires != "" == shown && c.Expired == ended, $"the card, a subscription until {expire}: \"{c.Expires}\", ended {c.Expired}");
+        }
+
+        // a name taken away: only a subscription's server has another one to go back to
+        ServerRow Row(string id) => page.Rows.OfType<ServerRow>().First(r => r.Id == id);
+        void Rename(string id)
+        {
+            page.Rename(Row(id));
+            ((NameDialog)shell.Dialog!).Name = "  ";
+            Wait(shell.AcceptCommand.ExecuteAsync(null), "a new name");
+        }
+        Rename("s0");
+        Is(home.Renamed.Count == 0 && shell.Dialog is { Error: not "" }, "a server added by hand lost its name");
+        shell.DismissCommand.Execute(null);
+        Rename("s1");
+        Is(home.Renamed.SequenceEqual(["""s1{"name":""}"""]) && shell.Dialog == null, "the panel's name was not asked back");
+
+        // the list was asked for before a choice and comes while it is being saved
+        void Chosen(string id, string when) => Is(page.SelectedId == id && Row(id).IsSelected && page.Rows.OfType<ServerRow>().Count(r => r.IsSelected) == 1, $"{when}: {page.SelectedId} is marked, not {id}");
+        home.HeldList = Gate();
+        home.HeldChoice = Gate();
+        var list = page.Load();
+        Until(() => home.Listing == 1, "a held list");
+        var choice = shell.Select(Row("s1"));
+        home.HeldList.SetResult();
+        home.HeldList = null;
+        Wait(list, "the old list");
+        Chosen("s1", "a list from before the choice");
+        Wait(page.Load(), "a list during the choice");
+        Chosen("s1", "a list from during the choice");
+        home.HeldChoice.SetResult();
+        home.HeldChoice = null;
+        Wait(choice, "the choice");
+        Chosen("s1", "after the choice");
+
+        // and one that comes after the choice was saved
+        home.HeldList = Gate();
+        list = page.Load();
+        Until(() => home.Listing == 2, "another held list");
+        Wait(shell.Select(Row("s0")), "the choice back");
+        home.HeldList.SetResult();
+        home.HeldList = null;
+        Wait(list, "another old list");
+        Chosen("s0", "a list that comes after the choice");
+        Is(Row("s0").IsLive, "the chosen server is not live");
+        home.Selected = "s1";
+        Wait(page.Load(), "a choice made elsewhere");
+        Chosen("s1", "a choice made elsewhere");
+        Console.WriteLine("list checks passed");
+    }
+
+    /// <summary>A restart of Xray is no disconnect; a drop is, and the speed chart comes back after it.</summary>
+    public static void Drops()
+    {
+        var home = new Home { On = true, Up = true };
+        var shell = Open(home);
+        Is(shell.IsOn && shell.Speed.Count >= 3, $"the chart at first: {shell.Speed.Count}");
+        var n = shell.Speed.Count;
+        home.Up = false;
+        Ask(shell, home);
+        Is(shell.IsOn && shell.Speed.Count == n, $"a short restart of Xray: {shell.State}, {shell.Speed.Count} samples");
+        home.Up = true;
+        Ask(shell, home);
+        Is(shell.IsOn && shell.Speed.Count == n + 1, $"after a short restart: {shell.State}, {shell.Speed.Count} samples");
+
+        // each drop has its own time: the one before does not count
+        home.Up = false;
+        Ask(shell, home);
+        Is(shell.IsOn, "a second short restart");
+        Idle(1600);
+        Ask(shell, home);
+        Is(shell.State == VpnState.Blocked && shell.Speed.Count == 0, $"a real drop: {shell.State}, {shell.Speed.Count} samples");
+        home.Up = true;
+        Ask(shell, home);
+        Is(shell.IsOn && shell.Speed.Count == 3, $"back after a drop: {shell.State}, {shell.Speed.Count} samples");
+
+        // turned off: at once, and the next time the chart begins anew
+        home.On = false;
+        Ask(shell, home);
+        Is(shell.State == VpnState.Off && shell.Speed.Count == 0, $"turned off: {shell.State}, {shell.Speed.Count} samples");
+        home.On = true;
+        Ask(shell, home);
+        Is(shell.IsOn && shell.Speed.Count == 1, $"turned on again: {shell.State}, {shell.Speed.Count} samples");
+        Console.WriteLine("drop checks passed");
     }
 }

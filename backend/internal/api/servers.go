@@ -80,16 +80,23 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	if req.Name != "" && len(res.Servers) == 1 {
 		res.Servers[0].Name = req.Name
 	}
+	selected := false
 	err = s.store.Update(func(st *store.State) error {
 		st.Servers = append(st.Servers, res.Servers...)
 		if st.SelectedID == "" && len(res.Servers) > 0 {
 			st.SelectedID = res.Servers[0].ID
+			selected = true
 		}
 		return nil
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if selected { // the VPN may be on and waiting for a server
+		if err := s.apply(); err != nil {
+			s.logs.Add("[w-vpn] " + err.Error())
+		}
 	}
 	writeJSON(w, map[string]any{"added": len(res.Servers), "errors": res.Errors})
 }
@@ -145,6 +152,13 @@ func (s *Server) handleServerUpdate(w http.ResponseWriter, r *http.Request) {
 				}
 				srv.Outbound = compactJSON(req.JSON)
 				srv.Link = ""
+				sub.Describe(srv, ob)
+				if srv.Protocol == "hysteria" {
+					srv.Protocol = "hysteria2" // as a link of it is called
+				}
+				if srv.Security == "" {
+					srv.Security = "none"
+				}
 			}
 			srv.Delay = 0
 			srv.History = nil

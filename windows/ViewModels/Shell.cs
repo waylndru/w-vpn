@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -187,9 +188,32 @@ public sealed partial class Shell : ObservableObject
         catch (Exception e) when (e is ApiException or NoServiceException or OperationCanceledException or global::System.Text.Json.JsonException) { }
     }
 
+    readonly SemaphoreSlim turn = new(1, 1);
+
+    /// <summary>For what writes the settings of this device: one after another, or one undoes the other.</summary>
+    public async Task<T> InTurn<T>(Func<Task<T>> write)
+    {
+        await turn.WaitAsync();
+        try { return await write(); }
+        finally { turn.Release(); }
+    }
+
+    /// <summary>Changes the settings on top of what is in force now, and gives them back whole.</summary>
+    public Task<JsonObject> ChangeSettings(Action<JsonObject> change) => InTurn(async () =>
+    {
+        var s = await Api.Get("settings", Json.Default.JsonObject);
+        change(s);
+        await Api.Put("settings", s, Json.Default.JsonObject);
+        return s;
+    });
+
+    /// <summary>A drop of Xray seen for less than this is no disconnect; the same as in the web interface.</summary>
+    static readonly TimeSpan Grace = TimeSpan.FromSeconds(1.5);
+
     readonly DispatcherTimer timer;
     bool polling, seen, stopped;
-    DateTime switchingUntil, downSince;
+    bool dropped; // the VPN went down by itself, and its chart with it
+    DateTime switchingUntil, downSince, xrayDownSince;
 
     public Shell(Hub hub, Api api, Router? router = null, RouterLink? link = null)
     {
@@ -237,7 +261,7 @@ public sealed partial class Shell : ObservableObject
         }
         if (Visible && Status?.Xray is { Running: true } x) Uptime = Format.Duration(x.StartedAt);
         // quick while something changes, slow in the tray
-        var every = IsStarting || State == VpnState.NoService || Busy ? 1 : Visible ? 2 : 4;
+        var every = IsStarting || State == VpnState.NoService || Busy || xrayDownSince != default ? 1 : Visible ? 2 : 4;
         if (ticks % every == 0) _ = Poll();
         if (Visible && HasService)
         {
@@ -250,6 +274,10 @@ public sealed partial class Shell : ObservableObject
     bool pressed; // the service has not answered to it yet
 
     void Press(bool begin) => (pressed, presses) = (begin, presses + 1);
+
+    public int Presses => presses;
+    /// <summary>Whether nothing was pressed since this count of presses, so that an answer asked for then still holds.</summary>
+    public bool IsFresh(int asked) => !pressed && asked == presses;
 
     public async Task Poll()
     {
@@ -271,6 +299,8 @@ public sealed partial class Shell : ObservableObject
             if (pressed) return;
             Show(st);
             if (IsRouter && !Visible) return;
+            var returned = dropped && IsOn;
+            if (returned) dropped = false;
             // an update may restart the service between two polls
             if (!seen || back || System != null && st.Version != null && st.Version != System.Version)
             {
@@ -279,6 +309,7 @@ public sealed partial class Shell : ObservableObject
                 if (Speed.Count < 2) await LoadSpeed();
                 if (Page is Page.Routes or Page.Settings) OnPageChanged(Page);
             }
+            else if (returned) await LoadSpeed(); // the service still has what was before the drop
         }
         catch (Exception) when (stopped) { }
         catch (Exception e) when (IsRouter && e is ApiException or global::System.Text.Json.JsonException)
@@ -321,8 +352,13 @@ public sealed partial class Shell : ObservableObject
         Status = st;
         DefaultPass = IsRouter && st.DefaultPass;
         var up = st.Enabled && st.Xray.Running;
-        // changing the server restarts Xray: that is not a disconnect
-        var steady = IsOn && st.Enabled && DateTime.UtcNow < switchingUntil;
+        // changing the server restarts Xray, and it may restart by itself: that is not a disconnect
+        var now = DateTime.UtcNow;
+        if (up || !IsOn || !st.Enabled) xrayDownSince = default;
+        else if (xrayDownSince == default) xrayDownSince = now;
+        var steady = xrayDownSince != default && (now < switchingUntil || now - xrayDownSince < Grace);
+        if (!st.Enabled) dropped = false;
+        else if (xrayDownSince != default && !steady) (dropped, xrayDownSince) = (true, default);
         State = up || steady ? VpnState.On : !st.Enabled ? VpnState.Off : st.Guarded && Settled ? VpnState.Blocked : VpnState.Starting;
         if (up) switchingUntil = default;
         ServerName = st.Selected?.Name ?? L.T("No server chosen", "Сервер не выбран");

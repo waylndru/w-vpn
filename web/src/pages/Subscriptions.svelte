@@ -3,7 +3,7 @@
   import { api } from '../lib/api.js';
   import { ok, fail } from '../lib/toast.svelte.js';
   import { ask } from '../lib/confirm.svelte.js';
-  import { bytes, date, ago, subName } from '../lib/format.js';
+  import { bytes, date, ago, subName, ends } from '../lib/format.js';
   import { tr, countServers } from '../lib/i18n.svelte.js';
   import Modal from '../components/Modal.svelte';
   import Icon from '../components/Icon.svelte';
@@ -104,10 +104,10 @@
     {#if s.total}
       <div class="usage-bar wide"><span style="width:{Math.min(100, (used / s.total) * 100)}%"></span></div>
     {/if}
-    {#if s.total || used || s.expire}
+    {#if s.total || used || ends(s.expire)}
       <div class="sub-facts small">
         <span>{s.total ? `${bytes(used)} / ${bytes(s.total)}` : used ? `${tr('Used', 'Израсходовано')}: ${bytes(used)}` : ''}</span>
-        {#if s.expire}<span class={expired(s) ? 'error-text' : 'muted'}>{expired(s) ? tr('ended', 'закончилась') : tr('until', 'до')} {date(s.expire)}</span>{/if}
+        {#if ends(s.expire)}<span class={expired(s) ? 'error-text' : 'muted'}>{expired(s) ? tr('ended', 'закончилась') : tr('until', 'до')} {date(s.expire)}</span>{/if}
       </div>
     {/if}
     {#if s.lastError}<div class="warn-text small sub-note">{s.lastError}</div>{/if}

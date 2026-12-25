@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,6 +40,15 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "background tests run every 1 to 1440 minutes")
 		return
 	}
+	if !validTestTimeout(in.TestTimeout) {
+		writeErr(w, http.StatusBadRequest, "a delay test waits 1 to 300 seconds for an answer")
+		return
+	}
+	in.TestURL = strings.TrimSpace(in.TestURL)
+	if in.TestURL != "" && !ValidTestURL(in.TestURL) {
+		writeErr(w, http.StatusBadRequest, "the address of the delay test must start with http:// or https://")
+		return
+	}
 	if xray.Desktop == nil {
 		in.Mode, in.KillSwitch = "", false
 	} else if !validMode(in.Mode) {
@@ -60,6 +70,14 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 func validPort(n int) bool        { return n >= 1 && n <= 65535 }
 func validMTU(n int) bool         { return n >= 576 && n <= 9000 }
 func validTestMinutes(n int) bool { return n >= 1 && n <= 1440 }
+func validTestTimeout(n int) bool { return n >= 1 && n <= 300 }
+
+// ValidTestURL tells whether delay tests can open the address.
+func ValidTestURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
+}
+
 func validMode(m string) bool {
 	return slices.Contains([]string{xray.ModeTun, xray.ModeProxy, xray.ModeBoth}, m)
 }
@@ -112,10 +130,14 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret := store.NewID() + store.NewID()
-	_ = s.store.Update(func(st *store.State) error {
+	err = s.store.Update(func(st *store.State) error {
 		st.Auth = store.Auth{Username: user, PasswordHash: hash, Secret: secret}
 		return nil
 	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	setSession(w, secret, user)
 	writeJSON(w, map[string]any{"ok": true})
 }

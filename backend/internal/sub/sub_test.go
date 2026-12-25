@@ -41,7 +41,7 @@ func fetch(t *testing.T, h http.HandlerFunc) (*Result, []string) {
 		h(w, r)
 	}))
 	defer srv.Close()
-	res, err := Fetch(context.Background(), srv.Client(), srv.URL+"/sub/abc", Identity{UserAgent: "ua/1", SendHWID: true, HWID: "hw1"})
+	res, err := Fetch(context.Background(), srv.Client(), srv.URL+"/sub/abc", Identity{UserAgent: "ua/1", SendHWID: true, HWID: "hw1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

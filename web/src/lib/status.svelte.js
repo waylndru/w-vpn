@@ -5,21 +5,29 @@
 // servers restarts Xray for half a second, and showing that as a disconnect
 // collapses and re-opens the whole status card. So a restart the user asked
 // for (up to 4 s), or a drop seen for under 1.5 s, still reads as running.
+//
+// live.silent: the router has not answered for 5 s, as in the Windows app.
 import { api } from './api.js';
 import { addSample, clearSamples, replaceSamples } from './speedHistory.svelte.js';
 
 const SWITCH_MS = 4000;
 const GRACE_MS = 1500;
+const POLL_MS = 2000;
+const SILENT_MS = 5000;
 
-export const live = $state({ status: null, running: false });
+export const live = $state({ status: null, running: false, silent: false });
 
 let switchingUntil = 0;
 let downSince = 0;
+let askedSince = 0; // the first question since the last answer
 
 export async function refreshStatus() {
+  askedSince ||= Date.now();
   try {
-    const st = await api.get('/api/status');
+    const st = await api.get('/api/status', 8000);
     const now = Date.now();
+    const back = live.silent;
+    askedSince = 0;
     const up = !!(st.enabled && st.xray?.running);
     let shown = up;
     if (up) {
@@ -31,12 +39,30 @@ export async function refreshStatus() {
     }
     live.status = st;
     live.running = shown;
+    live.silent = false;
     if (up) {
       addSample(st.traffic?.total?.downRate, st.traffic?.total?.upRate);
     } else if (!shown) {
       clearSamples();
     }
+    if (back) loadHistory(); // the server knows what is missing here
   } catch {}
+}
+
+let ticked = 0;
+function tick() {
+  const now = Date.now();
+  // hidden or asleep nothing was asked, so silence means nothing
+  if (document.hidden || now - ticked > SILENT_MS) askedSince = 0;
+  ticked = now;
+  if (document.hidden) return; // onVisible catches up, the server keeps the history
+  if (askedSince && now - askedSince > SILENT_MS) {
+    live.silent = true;
+    live.running = false;
+    downSince = 0;
+    clearSamples();
+  }
+  refreshStatus();
 }
 
 // Called when the user picks another server: hold the "running" look while
@@ -56,15 +82,18 @@ async function loadHistory() {
 }
 
 function onVisible() {
-  if (!document.hidden) refreshStatus().then(loadHistory);
+  if (document.hidden) return;
+  askedSince = 0;
+  refreshStatus().then(loadHistory);
 }
 
 let timer = 0;
 export function startStatus() {
   if (timer) return;
+  askedSince = 0;
+  ticked = Date.now();
   refreshStatus().then(loadHistory);
-  // a hidden tab asks nothing: onVisible catches up, the server keeps the history
-  timer = setInterval(() => document.hidden || refreshStatus(), 2000);
+  timer = setInterval(tick, POLL_MS);
   document.addEventListener('visibilitychange', onVisible);
 }
 
@@ -74,4 +103,5 @@ export function stopStatus() {
   document.removeEventListener('visibilitychange', onVisible);
   live.status = null;
   live.running = false;
+  live.silent = false;
 }

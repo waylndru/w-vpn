@@ -85,7 +85,7 @@ func TestRejectedServerIsNotSelected(t *testing.T) {
 func TestSettingsRestartOnlyWhenNeeded(t *testing.T) {
 	s := testServer(t)
 	_ = s.store.Update(func(st *store.State) error {
-		st.Settings = store.Settings{DNSPort: 53, ProxyPort: 10808, MTU: 1500, AutoTestMinutes: 1}
+		st.Settings = store.Settings{DNSPort: 53, ProxyPort: 10808, MTU: 1500, AutoTestMinutes: 1, TestTimeout: 10}
 		st.Servers = []store.Server{link("a", "vless")}
 		return nil
 	})
@@ -213,7 +213,7 @@ func TestStartsBeforeGeoFiles(t *testing.T) {
 	release := make(chan struct{})
 	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<-release // a slow download
-		_, _ = w.Write(make([]byte, minGeoSize))
+		_, _ = w.Write(geoFile())
 	}))
 	defer h.Close()
 	_ = s.store.Update(func(st *store.State) error {
@@ -308,7 +308,7 @@ func deviceSettings(pc bool, n int) store.Settings {
 	c := store.Settings{UserAgent: "Mine/" + id, SendHWID: n == 1, HWID: "hwid-" + id, DeviceOS: "os-" + id, OSVersion: "ver-" + id,
 		DeviceModel: "model-" + id, DNSEnabled: n == 1, DNSPort: 50 + n, ProxyEnabled: n == 1, ProxyPort: 1000 + n, MTU: 1400 + n,
 		LogLevel: "level-" + id, AccessLog: n == 1, LinkRouting: json.RawMessage(`{"r":"` + id + `"}`),
-		LinkDNS: json.RawMessage(`{"d":"` + id + `"}`), TestURL: "test-" + id, TestTimeout: n, AutoTest: n == 1, AutoTestMinutes: n,
+		LinkDNS: json.RawMessage(`{"d":"` + id + `"}`), TestURL: "http://test-" + id, TestTimeout: n, AutoTest: n == 1, AutoTestMinutes: n,
 		GeoIPURL: "ip-" + id, GeoSiteURL: "site-" + id}
 	if pc {
 		c.Mode, c.KillSwitch = map[int]string{1: xray.ModeBoth, 2: xray.ModeTun}[n], n == 1
@@ -480,7 +480,7 @@ func TestSettingsKeepTheHWID(t *testing.T) {
 	s := testServer(t)
 	_ = s.store.Update(func(st *store.State) error {
 		st.Settings.HWID, st.Settings.DNSPort, st.Settings.ProxyPort = "mine", 53, 1080
-		st.Settings.MTU, st.Settings.AutoTestMinutes = 1500, 10
+		st.Settings.MTU, st.Settings.AutoTestMinutes, st.Settings.TestTimeout = 1500, 10, 10
 		return nil
 	})
 	for _, id := range []string{"another", ""} {

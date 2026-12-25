@@ -27,6 +27,8 @@ public sealed partial class RoutesPage(Shell shell) : ObservableObject
     string savedRules = "", savedDns = "";
     int savedChoice;
     bool filling;
+    int changes; // saves begun: an answer from before one is out of date
+    string? waitingRules, waitingDns; // to be saved next
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsAll), nameof(IsRussia), nameof(IsBlocked), nameof(IsOwn), nameof(Hint))] int choice;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Dirty))] string rules = "";
@@ -48,8 +50,10 @@ public sealed partial class RoutesPage(Shell shell) : ObservableObject
 
     public async Task Load()
     {
-        if (Dirty) return; // the user is in the middle of something
-        Fill(await shell.Api.Get("settings", Json.Default.JsonObject));
+        if (Dirty || Saving) return; // the user is in the middle of something
+        var n = changes;
+        var s = await shell.Api.Get("settings", Json.Default.JsonObject);
+        if (n == changes) Fill(s);
     }
 
     static string Text(JsonNode? n) => n == null ? "{}" : JsonText.Pretty(n.ToJsonString(Plain));
@@ -59,16 +63,19 @@ public sealed partial class RoutesPage(Shell shell) : ObservableObject
         Encoder = global::System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    void Fill(JsonObject s)
+    /// <summary>These settings are in force now. What was typed or chosen after this was sent, or was not sent, stays.</summary>
+    void Fill(JsonObject s, string? sentRules = null, string? sentDns = null)
     {
+        var (keepRules, keepDns) = (Rules != (sentRules ?? savedRules), Dns != (sentDns ?? savedDns));
         filling = true;
         savedRules = Text(s["linkRouting"]);
         savedDns = Text(s["linkDns"]);
         var i = Array.FindIndex(Presets, p => JsonNode.DeepEquals(JsonNode.Parse(p), s["linkRouting"]));
         savedChoice = i < 0 ? Own : i;
         // "own" stays open over rules that happen to be a ready-made set
-        if (Choice != Own || Rules != savedRules) Choice = savedChoice;
-        (Rules, Dns) = (savedRules, savedDns);
+        if (!keepRules && (Choice != Own || Rules != savedRules)) Choice = savedChoice;
+        if (!keepRules) Rules = savedRules;
+        if (!keepDns) Dns = savedDns;
         filling = false;
         OnPropertyChanged(nameof(Dirty));
     }
@@ -77,36 +84,57 @@ public sealed partial class RoutesPage(Shell shell) : ObservableObject
     {
         if (filling || value == Own) return;
         Rules = JsonText.Pretty(Presets[value]);
-        _ = Store(false); // a choice works at once
+        _ = Store(Rules, null); // a choice works at once
     }
 
-    [RelayCommand] Task Save() => Store(true);
+    [RelayCommand] Task Save() => Store(Rules, Dns);
 
     [RelayCommand]
-    void Undo() => (Rules, Dns) = (savedRules, savedDns);
-
-    async Task Store(bool withDns)
+    void Undo()
     {
-        if (Saving) return;
+        if (Choice == Own || !Saving) Back(); // a choice on its way is not waiting for Save
+        Dns = savedDns;
+    }
+
+    /// <summary>The rules that are in force again, and the choice that goes with them; "own" stays open.</summary>
+    void Back()
+    {
+        filling = true;
+        if (Choice != Own) Choice = savedChoice;
+        Rules = savedRules;
+        filling = false;
+    }
+
+    /// <summary>Saves these texts; after the save that is running, if there is one.</summary>
+    Task Store(string rules, string? dns)
+    {
+        waitingRules = rules;
+        waitingDns = dns ?? waitingDns;
+        return Saving ? Task.CompletedTask : Send();
+    }
+
+    async Task Send()
+    {
         Saving = true;
-        var ok = await shell.Try(async () =>
+        while (waitingRules is { } rules)
         {
-            JsonText.Check(Rules, L.Routes);
-            if (withDns) JsonText.Check(Dns, "DNS");
-            var s = await shell.Api.Get("settings", Json.Default.JsonObject);
-            s["linkRouting"] = JsonNode.Parse(Rules);
-            if (withDns) s["linkDns"] = JsonNode.Parse(Dns);
-            await shell.Api.Put("settings", s, Json.Default.JsonObject);
-            var dns = Dns;
-            Fill(s);
-            if (!withDns) Dns = dns; // not saved yet, still being written
-            shell.Say(L.T("Saved", "Сохранено"));
-        });
-        if (!ok && !withDns)
-        {
-            filling = true;
-            (Rules, Choice) = (savedRules, savedChoice);
-            filling = false;
+            var dns = waitingDns;
+            (waitingRules, waitingDns) = (null, null);
+            changes++;
+            var ok = await shell.Try(async () =>
+            {
+                JsonText.Check(rules, L.Routes);
+                if (dns != null) JsonText.Check(dns, "DNS");
+                var s = await shell.ChangeSettings(all =>
+                {
+                    all["linkRouting"] = JsonNode.Parse(rules);
+                    if (dns != null) all["linkDns"] = JsonNode.Parse(dns);
+                });
+                Fill(s, rules, dns);
+                shell.Say(L.T("Saved", "Сохранено"));
+            });
+            // a refused choice goes back, unless there is a newer one; what is typed stays
+            if (!ok && dns == null && Rules == rules && waitingRules == null) Back();
         }
         Saving = false;
         await shell.Poll();

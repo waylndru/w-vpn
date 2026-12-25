@@ -6,8 +6,10 @@ export function setUnauthorizedHandler(fn) {
   onUnauthorized = fn;
 }
 
-async function request(method, path, body) {
-  const opts = { method, headers: {}, credentials: 'same-origin' };
+// limit: ms to wait for the answer. A router that was switched off leaves the
+// request hanging, and a browser keeps only a few of them open at a time.
+async function request(method, path, body, limit) {
+  const opts = { method, headers: {}, credentials: 'same-origin', signal: limit ? AbortSignal.timeout?.(limit) : undefined };
   if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
@@ -33,8 +35,8 @@ async function request(method, path, body) {
 }
 
 export const api = {
-  get: (p) => request('GET', p),
-  post: (p, b = {}) => request('POST', p, b),
-  put: (p, b) => request('PUT', p, b),
+  get: (p, limit = 0) => request('GET', p, undefined, limit),
+  post: (p, b = {}, limit = 0) => request('POST', p, b, limit),
+  put: (p, b, limit = 0) => request('PUT', p, b, limit),
   del: (p) => request('DELETE', p),
 };

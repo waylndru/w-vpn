@@ -16,7 +16,7 @@ import (
 func (s *Server) autoTestLoop(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
-	var next time.Time
+	var started time.Time // the last round
 	for {
 		select {
 		case <-ctx.Done():
@@ -24,14 +24,12 @@ func (s *Server) autoTestLoop(ctx context.Context) {
 		case <-tick.C:
 		}
 		st := s.store.Get()
-		if !st.Settings.AutoTest || time.Now().Before(next) {
+		// counted anew each time: the interval may have been changed
+		every := time.Duration(max(1, st.Settings.AutoTestMinutes)) * time.Minute
+		if !st.Settings.AutoTest || time.Since(started) < every {
 			continue
 		}
-		every := time.Duration(st.Settings.AutoTestMinutes) * time.Minute
-		if every <= 0 {
-			every = time.Minute
-		}
-		next = time.Now().Add(every)
+		started = time.Now()
 
 		s.testMu.Lock()
 		var ids []string

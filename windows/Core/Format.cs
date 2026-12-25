@@ -23,9 +23,15 @@ public static class Format
         return $"{N(b / 1e3, 0)} {L.T("kbit/s", "кбит/с")}";
     }
 
+    /// <summary>The last second of the year 9999, the end of .NET's calendar.</summary>
+    static readonly long Last = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+
+    // out of the calendar it would throw, and take the whole page along
+    static DateTimeOffset At(long unix) => DateTimeOffset.FromUnixTimeSeconds(Math.Clamp(unix, DateTimeOffset.MinValue.ToUnixTimeSeconds(), Last));
+
     public static string Duration(long since)
     {
-        var t = DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(since);
+        var t = DateTimeOffset.UtcNow - At(since);
         if (t < TimeSpan.Zero) t = TimeSpan.Zero;
         if (t.TotalDays >= 1) return L.T($"{(int)t.TotalDays}d {t.Hours}h", $"{(int)t.TotalDays} д {t.Hours} ч");
         return $"{t.Hours:00}:{t.Minutes:00}:{t.Seconds:00}";
@@ -41,13 +47,24 @@ public static class Format
         return L.T($"{s / 86400} d ago", $"{s / 86400} дн назад");
     }
 
-    public static string Date(long unix) => DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime.ToString("d MMM yyyy", L.Culture);
+    public static string Date(long unix) => At(unix).LocalDateTime.ToString("d MMM yyyy", L.Culture);
 
     /// <summary>The hour, and the day if it is not today.</summary>
     public static string Time(long unix)
     {
-        var t = DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime;
+        var t = At(unix).LocalDateTime;
         return t.ToString(t.Date == DateTime.Today ? "HH:mm" : "d MMM, HH:mm", L.Culture);
+    }
+
+    /// <summary>
+    /// When a subscription ends, and whether it has. The number is the panel's own: nothing, one below zero and one
+    /// beyond the calendar (milliseconds, or "never" as a huge number) mean no end date.
+    /// </summary>
+    public static (string Text, bool Ended) Expiry(long unix)
+    {
+        if (unix <= 0 || unix > Last) return ("", false);
+        var ended = unix < DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        return ((ended ? L.T("ended ", "закончилась ") : L.T("until ", "до ")) + Date(unix), ended);
     }
 
     public static string Servers(int n)

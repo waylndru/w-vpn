@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +20,14 @@ import (
 // Xray with the server's outbounds behind a local socks inbound, and one
 // HTTP request through it. It returns milliseconds, or -1 and the reason.
 func TestDelay(ctx context.Context, env Env, st *store.State, srv *store.Server) (int, error) {
+	target := st.Settings.TestURL
+	if target == "" {
+		target = "https://www.gstatic.com/generate_204"
+	}
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		return -1, fmt.Errorf("the address to open is wrong: %w", err)
+	}
 	port, err := freePort()
 	if err != nil {
 		return -1, err
@@ -63,13 +73,8 @@ func TestDelay(ctx context.Context, env Env, st *store.State, srv *store.Server)
 			return http.ErrUseLastResponse
 		},
 	}
-	target := st.Settings.TestURL
-	if target == "" {
-		target = "https://www.gstatic.com/generate_204"
-	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	start := time.Now()
-	resp, err := client.Do(req)
+	resp, err := client.Do(req.WithContext(ctx))
 	if err != nil {
 		return -1, err
 	}
@@ -125,8 +130,8 @@ func narrowForTest(cfg []byte) ([]byte, error) {
 	target := obj{}
 	if routing != nil {
 		if rules, ok := routing["rules"].([]any); ok {
-			for i := len(rules) - 1; i >= 0; i-- {
-				r, ok := rules[i].(obj)
+			for _, x := range rules { // the first that matches counts
+				r, ok := x.(obj)
 				if !ok || !isCatchAll(r) {
 					continue
 				}
@@ -141,14 +146,11 @@ func narrowForTest(cfg []byte) ([]byte, error) {
 			}
 		}
 	}
-	if len(target) == 0 {
-		target["outboundTag"] = firstOutboundTag(m)
+	nr := obj{"rules": []any{}} // without a rule Xray takes the first outbound, even one with no tag
+	if len(target) > 0 {
+		target["type"], target["inboundTag"] = "field", []string{tagTun}
+		nr["rules"] = []any{target}
 	}
-	rule := obj{"type": "field", "inboundTag": []string{tagTun}}
-	for k, v := range target {
-		rule[k] = v
-	}
-	nr := obj{"rules": []any{rule}}
 	if routing != nil {
 		if b, ok := routing["balancers"].([]any); ok {
 			nr["balancers"] = testFallback(b, m)
@@ -197,39 +199,38 @@ func testFallback(balancers []any, m obj) []any {
 	return balancers
 }
 
-// isCatchAll tells a rule that matches all traffic from an inbound (as the
+// isCatchAll tells a rule that matches all TCP traffic from an inbound (as the
 // final "everything else goes to the proxy" rule of a template does) from a
 // rule that matches by domain, IP, protocol or the like.
 func isCatchAll(r obj) bool {
-	for k := range r {
+	for k, v := range r {
 		switch k {
-		case "type", "inboundTag", "outboundTag", "balancerTag", "ruleTag", "network":
+		case "type", "inboundTag", "outboundTag", "balancerTag", "ruleTag":
+		case "network":
+			nets := stringList(v)
+			if len(nets) > 0 && !slices.ContainsFunc(nets, func(n string) bool { return strings.EqualFold(n, "tcp") }) {
+				return false
+			}
+		case "port":
+			if !allPorts(v) {
+				return false
+			}
 		default:
 			return false
 		}
 	}
-	if tags := stringList(r["inboundTag"]); tags != nil {
-		for _, t := range tags {
-			if t == tagTun {
-				return true
-			}
-		}
-		return false
-	}
-	return true
+	tags := stringList(r["inboundTag"])
+	return len(tags) == 0 || slices.Contains(tags, tagTun)
 }
 
-func firstOutboundTag(m obj) string {
-	if outs, ok := m["outbounds"].([]any); ok {
-		for _, x := range outs {
-			if o, ok := x.(obj); ok {
-				if t, ok := o["tag"].(string); ok && t != "" {
-					return t
-				}
-			}
-		}
-	}
-	return tagProxy
+// allPorts tells a rule's "port" that leaves nothing out, as "0-65535".
+func allPorts(v any) bool {
+	return slices.ContainsFunc(stringList(v), func(s string) bool {
+		from, to, _ := strings.Cut(strings.TrimSpace(s), "-")
+		a, err := strconv.Atoi(from)
+		b, err2 := strconv.Atoi(to)
+		return err == nil && err2 == nil && a <= 1 && b >= 65535
+	})
 }
 
 func freePort() (int, error) {

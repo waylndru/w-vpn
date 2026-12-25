@@ -52,14 +52,30 @@ type Result struct {
 // about the User-Agent (unless access by path is turned off), and only Xray
 // JSON keeps the panel's routing, DNS and balancers. Anything else there (an
 // error, links, a page) means the server does not offer it, and the address
-// is fetched as given.
-func Fetch(ctx context.Context, client *http.Client, rawURL string, id Identity) (*Result, error) {
+// is fetched as given. hadJSON: this subscription gave Xray JSON before. Then
+// a moment's failure there is an error: links instead would drop the panel's
+// routing and balancers, and the selected server with them.
+func Fetch(ctx context.Context, client *http.Client, rawURL string, id Identity, hadJSON bool) (*Result, error) {
 	if ju := jsonURL(rawURL); ju != "" {
-		if res, err := fetchOnce(ctx, client, ju, id); err == nil && hasJSON(res) {
+		res, err := fetchOnce(ctx, client, ju, id)
+		if err == nil && hasJSON(res) {
 			return res, nil
+		}
+		if hadJSON && errors.As(err, new(temporary)) {
+			return nil, err
 		}
 	}
 	return fetchOnce(ctx, client, rawURL, id)
+}
+
+// temporary marks an error that does not tell what the server offers: no
+// connection, or an answer like "come back later".
+type temporary struct{ error }
+
+func (t temporary) Unwrap() error { return t.error }
+
+func temporaryStatus(code int) bool {
+	return code >= 500 || code == http.StatusTooManyRequests || code == http.StatusRequestTimeout
 }
 
 // jsonURL appends /json to the path, keeping any query; "" if the address
@@ -134,21 +150,25 @@ func fetchOnce(ctx context.Context, client *http.Client, rawURL string, id Ident
 		// net/http puts the address in the error, after a redirect a new one
 		var ue *url.Error
 		if errors.As(err, &ue) {
-			return nil, fmt.Errorf("%s: %w", req.URL.Host, ue.Err)
+			err = fmt.Errorf("%s: %w", req.URL.Host, ue.Err)
 		}
-		return nil, err
+		return nil, temporary{err}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return nil, err
+		return nil, temporary{err}
 	}
 	if resp.StatusCode != http.StatusOK {
 		snippet := strings.TrimSpace(string(body))
 		if len(snippet) > 200 {
 			snippet = snippet[:200]
 		}
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, snippet)
+		err := fmt.Errorf("HTTP %d: %s", resp.StatusCode, snippet)
+		if temporaryStatus(resp.StatusCode) {
+			err = temporary{err}
+		}
+		return nil, err
 	}
 	res, err := ParseBody(body)
 	if err != nil {
@@ -272,17 +292,7 @@ func ServerFromConfig(raw json.RawMessage) (*store.Server, error) {
 		if s.Protocol != "" {
 			continue
 		}
-		s.Protocol = proto
-		if st, ok := ob["settings"].(map[string]any); ok {
-			s.Address, s.Port = addrOf(st)
-		}
-		if ss, ok := ob["streamSettings"].(map[string]any); ok {
-			s.Transport, _ = ss["network"].(string)
-			s.Security, _ = ss["security"].(string)
-		}
-		if s.Transport == "" {
-			s.Transport = "raw"
-		}
+		Describe(s, ob)
 	}
 	if proxies == 0 {
 		return nil, errors.New("no proxy outbounds")
@@ -294,6 +304,22 @@ func ServerFromConfig(raw json.RawMessage) (*store.Server, error) {
 		s.Name = s.Address
 	}
 	return s, nil
+}
+
+// Describe fills the display fields of a server from its outbound.
+func Describe(s *store.Server, ob map[string]any) {
+	s.Protocol, _ = ob["protocol"].(string)
+	s.Transport, s.Security, s.Address, s.Port = "", "", "", 0
+	if st, ok := ob["settings"].(map[string]any); ok {
+		s.Address, s.Port = addrOf(st)
+	}
+	if ss, ok := ob["streamSettings"].(map[string]any); ok {
+		s.Transport, _ = ss["network"].(string)
+		s.Security, _ = ss["security"].(string)
+	}
+	if s.Transport == "" {
+		s.Transport = "raw"
+	}
 }
 
 func addrOf(st map[string]any) (string, int) {

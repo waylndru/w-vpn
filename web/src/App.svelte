@@ -96,7 +96,7 @@
     </aside>
     {#key page}
       <main class="content page-enter">
-        <Current />
+        <Current onRenamed={(username) => (me = { ...me, username })} />
       </main>
     {/key}
   </div>

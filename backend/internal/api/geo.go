@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -154,7 +155,52 @@ func download(ctx context.Context, url, dest string) (bool, error) {
 	if resp.StatusCode != http.StatusOK {
 		return false, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return fsx.Save(dest, 0o644, io.LimitReader(resp.Body, 512<<20), minGeoSize)
+	return fsx.Save(dest, 0o644, &geoReader{r: io.LimitReader(resp.Body, 512<<20)}, minGeoSize)
+}
+
+var errNotGeo = errors.New("not a geo file")
+
+// geoReader passes a geo file through and fails on anything else, a web page
+// or a file cut short, before it takes the place of a good one. Such a file
+// is a list of entries, each a tag, a length and that many bytes.
+type geoReader struct {
+	r    io.Reader
+	left uint64 // bytes until the entry ends
+	at   int    // 0: at a tag; else reading the length, from its byte at-1
+	len  uint64 // as far as it is read
+}
+
+func (g *geoReader) Read(p []byte) (int, error) {
+	n, err := g.r.Read(p)
+	for b := p[:n]; len(b) > 0; {
+		if g.left > 0 {
+			skip := min(g.left, uint64(len(b)))
+			g.left -= skip
+			b = b[skip:]
+			continue
+		}
+		c := b[0]
+		b = b[1:]
+		if g.at == 0 {
+			if c != 0x0a && c != 0x12 { // an entry, or the mark Xray puts first
+				return 0, errNotGeo
+			}
+			g.at, g.len = 1, 0
+			continue
+		}
+		if g.at > 5 {
+			return 0, errNotGeo
+		}
+		g.len |= uint64(c&0x7f) << (7 * (g.at - 1))
+		g.at++
+		if c&0x80 == 0 {
+			g.left, g.at = g.len, 0
+		}
+	}
+	if err == io.EOF && (g.left > 0 || g.at > 0) {
+		return 0, errNotGeo
+	}
+	return n, err
 }
 
 // geoFetching is the background download of files a config lacks.

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/waylndru/w-vpn-mikrotik/internal/store"
 )
@@ -233,7 +235,7 @@ func adoptJSON(cfg obj, dnsEnabled bool) (any, error) {
 			continue
 		}
 		tags := stringList(r["inboundTag"])
-		if tags == nil {
+		if len(tags) == 0 { // an empty list is no condition
 			kept = append(kept, r)
 			continue
 		}
@@ -258,7 +260,9 @@ func adoptJSON(cfg obj, dnsEnabled bool) (any, error) {
 		if len(next) == 0 {
 			continue
 		}
-		r["inboundTag"] = next
+		if !slices.Equal(next, tags) {
+			r["inboundTag"] = next
+		}
 		kept = append(kept, r)
 	}
 	routing["rules"] = kept
@@ -320,10 +324,11 @@ func logSection(s *store.Settings) obj {
 	return obj{"loglevel": level, "access": access, "dnsLog": false}
 }
 
+// stringList reads a list as Xray does: a string is split at its commas.
 func stringList(v any) []string {
 	switch x := v.(type) {
 	case string:
-		return []string{x}
+		return strings.Split(x, ",")
 	case []any:
 		out := make([]string, 0, len(x))
 		for _, e := range x {

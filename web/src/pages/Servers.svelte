@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '../lib/api.js';
   import { ok, fail } from '../lib/toast.svelte.js';
-  import { bytes, speed, duration, delayClass, delayText, date, ago, time, subName } from '../lib/format.js';
+  import { bytes, speed, duration, delayClass, delayText, date, ago, time, subName, ends } from '../lib/format.js';
   import { ask } from '../lib/confirm.svelte.js';
   import { copyText } from '../lib/clipboard.js';
   import { tr, countServers } from '../lib/i18n.svelte.js';
@@ -34,12 +34,17 @@
   let editing = $state(null); // {id, name, kind, json, before}
   let menuFor = $state('');
 
+  let known = ''; // the server the router has chosen
+  let wanted = ''; // the one clicked last, until the router has it
+  let picks = 0; // clicks and their ends: a list asked for before one is out of date
+
   const loadStatus = refreshStatus;
   async function loadServers() {
+    const asked = picks;
     try {
-      const r = await api.get('/api/servers');
+      const r = await api.get('/api/servers', 20_000);
       servers = r.servers;
-      selectedId = r.selectedId;
+      if (asked === picks && !wanted) selectedId = known = r.selectedId;
     } catch {}
   }
   async function loadSubs() {
@@ -55,7 +60,7 @@
     let ticks = 0;
     const t2 = setInterval(() => {
       ticks++;
-      if (document.hidden) return;
+      if (document.hidden || live.silent) return;
       if (servers.some((s) => s.testing) || ticks % 4 === 0) loadServers();
     }, 1500);
     const close = () => (menuFor = '');
@@ -66,8 +71,8 @@
     };
   });
 
+  const q = $derived(search.trim().toLowerCase());
   const groups = $derived.by(() => {
-    const q = search.trim().toLowerCase();
     const match = (s) =>
       !q || [s.name, s.address, s.protocol, s.transport, s.security].some((v) => (v || '').toLowerCase().includes(q));
     const out = subs.map((sub) => ({ id: sub.id, sub, items: servers.filter((s) => s.subId === sub.id && match(s)) }));
@@ -92,25 +97,33 @@
 
   async function select(s) {
     if (s.id === selectedId && status?.enabled) return;
-    const prev = selectedId;
+    const underWay = !!wanted;
     // the lens moves at once; the card stays "connected" while Xray restarts
-    selectedId = s.id;
+    selectedId = wanted = s.id;
+    picks++;
     if (running) {
       markSwitching();
       switching = true;
       clearTimeout(switchingTimer);
       switchingTimer = setTimeout(() => (switching = false), 800);
     }
+    if (underWay) return; // one at a time: the loop below takes the last one clicked
     busy = true;
-    try {
-      await api.post(`/api/servers/${s.id}/select`);
-      await loadStatus();
-          } catch (e) {
-      selectedId = prev;
-      fail(e);
-    } finally {
-      busy = false;
+    for (let id = ''; wanted !== id; ) {
+      id = wanted;
+      try {
+        await api.post(`/api/servers/${id}/select`, {}, 300_000);
+        known = id;
+      } catch (e) {
+        fail(e);
+      }
     }
+    wanted = '';
+    selectedId = known;
+    picks++;
+    loadServers();
+    await loadStatus();
+    busy = false;
   }
 
   async function test(ids) {
@@ -218,7 +231,7 @@
   let connectedTimer = 0;
   $effect(() => {
     const r = running;
-    if (!status) return;
+    if (!status || live.silent) return;
     if (wasRunning === false && r) {
       connectedNow = true;
       clearTimeout(connectedTimer);
@@ -242,9 +255,9 @@
   <div class="hero-main">
     <button
       class="power"
-      class:on={status?.enabled}
-      class:pending={status?.enabled && !running}
-      disabled={busy || !status}
+      class:on={status?.enabled && !live.silent}
+      class:pending={status?.enabled && !running && !live.silent}
+      disabled={busy || !status || live.silent}
       onclick={toggle}
       aria-label={status?.enabled ? tr('Disconnect', 'Отключить') : tr('Connect', 'Подключить')}
     >
@@ -254,7 +267,9 @@
     <div class="hero-body">
       <div class="hero-text">
         <div class="hero-state">
-          {#if !status}
+          {#if live.silent}
+            {tr('The router does not answer', 'Роутер не отвечает')}
+          {:else if !status}
             …
           {:else if running}
             {tr('Connected', 'Подключено')}
@@ -264,8 +279,8 @@
             {tr('Disconnected', 'Отключено')}
           {/if}
         </div>
-        <div class="hero-server muted">{status ? status.selected?.name || tr('No server chosen', 'Сервер не выбран') : ''}</div>
-        {#if status?.xray?.lastError}
+        <div class="hero-server muted">{live.silent ? tr(`${location.host}. The page keeps trying.`, `${location.host}. Страница продолжает пробовать.`) : status ? status.selected?.name || tr('No server chosen', 'Сервер не выбран') : ''}</div>
+        {#if status?.xray?.lastError && !live.silent}
           <div class="error-text small">{status.xray.lastError}</div>
         {/if}
       </div>
@@ -313,11 +328,12 @@
 {:else if loaded}
 <div class="card list">
 {#each groups as g (g.id)}
+  {@const open = !collapsed[g.id] || !!q}
   {@const name = g.sub ? subName(g.sub) : tr('Added by hand', 'Добавлены вручную')}
   <section class="group">
     <header class="group-head">
-      <button class="group-toggle" aria-expanded={!collapsed[g.id]} onclick={() => (collapsed[g.id] = !collapsed[g.id])}>
-        <span class="caret" class:closed={collapsed[g.id]}><Icon name="chevron" /></span>
+      <button class="group-toggle" aria-expanded={open} onclick={() => (collapsed[g.id] = !collapsed[g.id])}>
+        <span class="caret" class:closed={!open}><Icon name="chevron" /></span>
         <span class="group-name">{name}</span>
         <span class="muted">{g.items.length}</span>
       </button>
@@ -325,7 +341,7 @@
         {#if g.sub}
           {@const u = usage(g.sub)}
           {#if g.sub.total}<span>{bytes(u.used)} / {bytes(g.sub.total)}</span>{/if}
-          {#if g.sub.expire}<span class:error-text={g.sub.expire * 1000 < Date.now()}>{g.sub.expire * 1000 < Date.now() ? tr('ended', 'закончилась') : tr('until', 'до')} {date(g.sub.expire)}</span>{/if}
+          {#if ends(g.sub.expire)}<span class:error-text={g.sub.expire * 1000 < Date.now()}>{g.sub.expire * 1000 < Date.now() ? tr('ended', 'закончилась') : tr('until', 'до')} {date(g.sub.expire)}</span>{/if}
           {#if g.sub.lastError}
             <span class="warn-text with-icon" role="img" aria-label={g.sub.lastError} title={g.sub.lastError}><Icon name="alert" size={14} /><span class="wide-only">{tr('not updated', 'не обновилась')}</span></span>
           {:else}
@@ -339,7 +355,7 @@
       <button class="icon" class:beating={g.items.some((s) => s.testing)} onclick={() => test(g.items.map((s) => s.id))} disabled={!g.items.length} aria-label="{tr('Test the delay', 'Проверить задержку')}: {name}" title={tr('Test the delay', 'Проверить задержку')}><Icon name="pulse" /></button>
     </header>
     {#if g.sub?.announce}<div class="small group-note">{g.sub.announce}</div>{/if}
-    {#if !collapsed[g.id]}
+    {#if open}
       <div class="server-list" transition:slide={m(T.reveal)} use:lens={{ key: selectedId, selector: `[data-id="${selectedId}"]` }}>
         <span class="lens" aria-hidden="true"></span>
         {#each g.items as s (s.id)}

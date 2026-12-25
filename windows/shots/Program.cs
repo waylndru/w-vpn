@@ -52,7 +52,13 @@ public static class Program
         var only = args.Skip(1).ToArray();
         if (only.Length == 0) { RouterChecks.All(); LogCheck(); }
         WVpn.Program.App().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
-        if (only.Length == 0) RouterChecks.Pages();
+        if (only.Length == 0)
+        {
+            RouterChecks.Pages();
+            RouterChecks.Routing();
+            RouterChecks.Lists();
+            RouterChecks.Drops();
+        }
         foreach (var (theme, lang) in new[] { ("dark", "ru"), ("light", "en") })
         {
             Application.Current!.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;

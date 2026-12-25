@@ -27,8 +27,7 @@ public sealed partial class GroupRow(ServersPage page, string id) : Row
     {
         if (s == null) return;
         Usage = s.Total > 0 ? $"{Format.Bytes(s.Upload + s.Download)} / {Format.Bytes(s.Total)}" : "";
-        Ended = s.Expire != 0 && s.Expire < DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        Until = s.Expire == 0 ? "" : (Ended ? L.T("ended ", "закончилась ") : L.T("until ", "до ")) + Format.Date(s.Expire);
+        (Until, Ended) = Format.Expiry(s.Expire);
         Problem = s.LastError ?? "";
         Updated = HasProblem ? "" : Format.Ago(s.LastUpdate);
         Announce = s.Announce ?? "";
@@ -141,6 +140,7 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
         loading = true;
         try
         {
+            var asked = shell.Presses;
             var list = await shell.Api.Get("servers", Json.Default.ServerList);
             var subs = await shell.Api.Get("subscriptions", Json.Default.SubscriptionList);
             var known = all.ToDictionary(s => s.Id);
@@ -153,7 +153,9 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
             order = subs.Subscriptions.ConvertAll(s => (s.Id, s.Title));
             this.subs = subs.Subscriptions.ToDictionary(s => s.Id);
             order.Add(("", L.T("Added by hand", "Добавлены вручную")));
-            Mark(list.SelectedId, shell.IsOn);
+            // an answer from before a choice, or from while it is being saved, may still name the old server
+            if (shell.IsFresh(asked)) Mark(list.SelectedId, shell.IsOn);
+            else Mark(SelectedId, all.Any(s => s.IsLive));
             Arrange();
             Loaded = true;
         }
@@ -306,7 +308,10 @@ public sealed partial class ServersPage(Shell shell) : ObservableObject
             Title = L.Rename, AcceptText = L.Save, Name = s.Name,
             Accept = async () =>
             {
-                await shell.Api.Put($"servers/{s.Id}", new RenameBody(d.Name.Trim()), Json.Default.RenameBody);
+                var name = d.Name.Trim();
+                // a subscription's server gets the panel's name back; one added by hand has no other
+                if (name == "" && s.SubId == "") throw new ApiException(L.T("Enter a name", "Введите название"));
+                await shell.Api.Put($"servers/{s.Id}", new RenameBody(name), Json.Default.RenameBody);
                 await Quietly();
             },
         };

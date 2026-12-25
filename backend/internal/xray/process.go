@@ -402,10 +402,11 @@ func parseBalancerInfo(out string) []string {
 			in = strings.HasPrefix(t, "- Selects") || strings.HasPrefix(t, "- Selecting Override")
 			continue
 		}
-		f := strings.Fields(t)
-		if in && len(f) == 2 && !slices.Contains(picks, f[1]) {
-			if _, err := strconv.Atoi(f[0]); err == nil {
-				picks = append(picks, f[1])
+		n, tag, _ := strings.Cut(t, " ")
+		tag = strings.TrimSpace(tag) // may have spaces inside
+		if in && tag != "" && !slices.Contains(picks, tag) {
+			if _, err := strconv.Atoi(n); err == nil {
+				picks = append(picks, tag)
 			}
 		}
 	}

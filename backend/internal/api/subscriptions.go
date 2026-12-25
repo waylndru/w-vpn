@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,11 +59,15 @@ func (s *Server) handleSubCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := store.NewID()
-	_ = s.store.Update(func(st *store.State) error {
+	err := s.store.Update(func(st *store.State) error {
 		st.Subscriptions = append(st.Subscriptions, store.Subscription{ID: id, Name: in.Name, URL: in.URL,
 			UserAgent: in.UserAgent, AutoUpdate: in.AutoUpdate, IntervalHours: in.IntervalHours})
 		return nil
 	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	n, err := s.refreshSub(r.Context(), id)
 	resp := map[string]any{"id": id, "added": n}
 	if err != nil {
@@ -149,6 +154,19 @@ func (s *Server) handleSubRefresh(w http.ResponseWriter, r *http.Request) {
 func (s *Server) refreshSub(ctx context.Context, id string) (int, error) {
 	s.subMu.Lock()
 	defer s.subMu.Unlock()
+	for {
+		n, err := s.refreshOnce(ctx, id)
+		if !errors.Is(err, errSubMoved) {
+			return n, err
+		}
+	}
+}
+
+// errSubMoved: the user gave the subscription another address during the
+// download, and what came from the old one is not its content any more.
+var errSubMoved = errors.New("the subscription's address was changed")
+
+func (s *Server) refreshOnce(ctx context.Context, id string) (int, error) {
 	st := s.store.Get()
 	sb, _ := st.Subscription(id)
 	if sb == nil {
@@ -161,9 +179,13 @@ func (s *Server) refreshSub(ctx context.Context, id string) (int, error) {
 	if sb.UserAgent != "" {
 		ident.UserAgent = sb.UserAgent
 	}
+	hadJSON := slices.ContainsFunc(st.Servers, func(srv store.Server) bool {
+		return srv.SubID == id && srv.Kind == store.KindJSON
+	})
+	from := sb.URL
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	res, fetchErr := sub.Fetch(ctx, s.client, sb.URL, ident)
+	res, fetchErr := sub.Fetch(ctx, s.client, sb.URL, ident, hadJSON)
 	if fetchErr != nil {
 		fetchErr = errors.New(sub.Mask(fetchErr.Error(), sb.URL))
 	}
@@ -171,6 +193,9 @@ func (s *Server) refreshSub(ctx context.Context, id string) (int, error) {
 		sb, _ := cur.Subscription(id)
 		if sb == nil {
 			return errors.New("subscription was deleted")
+		}
+		if sb.URL != from {
+			return errSubMoved
 		}
 		sb.LastUpdate = time.Now().Unix()
 		if fetchErr != nil {

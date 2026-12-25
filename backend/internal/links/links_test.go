@@ -1,7 +1,9 @@
 package links
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -138,6 +140,131 @@ func TestRejects(t *testing.T) {
 	} {
 		if _, err := Parse(c); err == nil {
 			t.Errorf("%s: expected an error", c)
+		}
+	}
+}
+
+func TestVisionWithEncryption(t *testing.T) {
+	const enc = "&encryption=mlkem768x25519plus.native.0rtt.KEY&flow=xtls-rprx-vision"
+	for link, want := range map[string]any{
+		"vless://id@h.com:443?type=xhttp" + enc:                                 "xtls-rprx-vision",
+		"vless://id@h.com:443?type=ws&security=tls" + enc:                       "xtls-rprx-vision",
+		"vless://id@h.com:443?type=kcp&security=tls&flow=xtls-rprx-vision":      "xtls-rprx-vision",
+		"vless://id@h.com:443?type=kcp&flow=xtls-rprx-vision":                   nil,
+		"vless://id@h.com:443?type=xhttp&encryption=none&flow=xtls-rprx-vision": nil,
+	} {
+		p, err := Parse(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Outbound["settings"].(map[string]any)["flow"]; got != want {
+			t.Errorf("%s: flow %v", link, got)
+		}
+	}
+}
+
+func TestKCPMasks(t *testing.T) {
+	const (
+		plain  = `{"udp":[{"type":"mkcp-legacy"}]}`
+		seed   = `{"udp":[{"settings":{"value":"a b"},"type":"mkcp-legacy"}]}`
+		header = `{"udp":[{"type":"mkcp-legacy"},{"settings":{"header":"wechat"},"type":"mkcp-legacy"}]}`
+		both   = `{"udp":[{"settings":{"value":"a b"},"type":"mkcp-legacy"},{"settings":{"header":"srtp"},"type":"mkcp-legacy"}]}`
+		own    = `{"udp":[{"type":"noise"}]}`
+	)
+	vm := func(s string) string {
+		return "vmess://" + base64.StdEncoding.EncodeToString([]byte(`{"add":"h.com","port":1,"id":"x","net":"kcp",`+s+`}`))
+	}
+	for link, want := range map[string]string{
+		"vless://id@h.com:1?type=kcp":                                                           "null", // a server of today without masks
+		"vless://id@h.com:1?type=kcp&mtu=1350&tti=20":                                           "null",
+		"vless://id@h.com:1?type=kcp&headerType=none":                                           plain,
+		"vless://id@h.com:1?type=kcp&headerType=none&seed=":                                     plain,
+		"vless://id@h.com:1?type=mkcp&seed=a%20b":                                               seed,
+		"trojan://pw@h.com:1?type=kcp&headerType=wechat-video":                                  header,
+		"vless://id@h.com:1?type=kcp&headerType=srtp&seed=a%20b":                                both,
+		`vless://id@h.com:1?type=kcp&headerType=srtp&seed=x&fm=` + `{"udp":[{"type":"noise"}]}`: own,
+		`vless://id@h.com:1?type=kcp&seed=a%20b&fm={"tcp":[]}`:                                  `{"tcp":[],"udp":[{"settings":{"value":"a b"},"type":"mkcp-legacy"}]}`,
+		vm(`"type":"none","path":""`):                                                           plain,
+		vm(`"type":"none"`):                                                                     plain,
+		vm(`"type":"none","mtu":1350,"tti":20`):                                                 "null",
+		vm(`"type":"srtp","path":"a b"`):                                                        both,
+		vm(`"type":"srtp","path":"x","fm":"{\"udp\":[{\"type\":\"noise\"}]}"`):                  own,
+	} {
+		p, err := Parse(link)
+		if err != nil {
+			t.Errorf("%s: %v", link, err)
+			continue
+		}
+		b, _ := json.Marshal(p.Outbound["streamSettings"].(map[string]any)["finalmask"])
+		if string(b) != want {
+			t.Errorf("%s:\n got %s\nwant %s", link, b, want)
+		}
+	}
+	if _, err := Parse("vless://id@h.com:1?type=kcp&headerType=other"); err == nil {
+		t.Error("an unknown header was accepted")
+	}
+}
+
+func TestShadowsocksTransport(t *testing.T) {
+	const ss = "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@h.com:443"
+	settings := map[string]any{"address": "h.com", "port": 443.0, "method": "aes-256-gcm", "password": "password"}
+	for _, q := range []string{"", "/?outline=1", "?type=tcp", "?type=tcp&security=none&headerType=none"} {
+		p, err := Parse(ss + q + "#n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ob := roundTrip(p.Outbound); !reflect.DeepEqual(ob, map[string]any{"protocol": "shadowsocks", "settings": settings}) ||
+			p.Transport != "raw" || p.Security != "none" {
+			t.Errorf("%q: %v", q, p)
+		}
+	}
+	p, err := Parse(ss + "?type=ws&security=tls&host=w.com&path=%2Fx&sni=s.com&alpn=http/1.1&fp=chrome#n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ob := roundTrip(p.Outbound)
+	if p.Transport != "ws" || p.Security != "tls" || !reflect.DeepEqual(ob["settings"], settings) ||
+		get(t, ob, "streamSettings", "wsSettings", "path") != "/x" || get(t, ob, "streamSettings", "tlsSettings", "serverName") != "s.com" {
+		t.Errorf("ws: %v", p)
+	}
+	for q, want := range map[string]string{
+		"?security=tls": "raw", "?type=tcp&headerType=http&host=a.com": "raw", "?type=grpc&serviceName=s": "grpc",
+	} {
+		if p, err := Parse(ss + q); err != nil || p.Transport != want || p.Outbound["streamSettings"] == nil {
+			t.Errorf("%s: %v %v", q, p, err)
+		}
+	}
+}
+
+func TestSocksUser(t *testing.T) {
+	for link, want := range map[string][2]string{
+		"socks://admin123@h.com:1080":         {"admin123", ""},
+		"socks://user@h.com:1080":             {"user", ""},
+		"socks://dXNlcjpwYXNz@h.com:1080":     {"user", "pass"},
+		"socks://dXNlcjpwYXNz:own@h.com:1080": {"dXNlcjpwYXNz", "own"},
+	} {
+		p, err := Parse(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := p.Outbound["settings"].(map[string]any); s["user"] != want[0] || s["pass"] != want[1] {
+			t.Errorf("%s: %q", link, s)
+		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	for _, l := range []string{
+		"vless://id@h.com:443", "trojan://pw@h.com:443", "hy2://pw@h.com:443", "socks://h.com:1080",
+		"ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@h.com:8388",
+	} {
+		for in, want := range map[string]string{
+			"#Sale 50% off": "Sale 50% off", "#100%": "100%", "#50%25%20off": "50% off", "#a%20%zz%F0%9F%87%B3": "a %zz\U0001F1F3",
+			"#a+b#c": "a+b#c", "#": "h.com", "": "h.com",
+		} {
+			if p, err := Parse(l + in); err != nil || p.Name != want {
+				t.Errorf("%s: %v, %v", l+in, p, err)
+			}
 		}
 	}
 }

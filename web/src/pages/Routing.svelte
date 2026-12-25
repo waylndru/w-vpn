@@ -55,9 +55,10 @@
 
   async function store(changes) {
     saving = true;
+    const sent = { choice, rules, dns }; // what is typed from here on is not saved yet
     try {
       await putSettings(changes);
-      saved = { choice, rules, dns: changes.linkDns ? dns : saved.dns };
+      saved = { ...sent, dns: 'linkDns' in changes ? sent.dns : saved.dns };
       ok(tr('Saved', 'Сохранено'));
       return true;
     } catch (e) {

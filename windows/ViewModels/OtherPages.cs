@@ -18,8 +18,8 @@ public sealed partial class SubscriptionCard(SubscriptionsPage page, Subscriptio
         s.AutoUpdate ? L.T($"every {s.UpdateEvery} h", $"каждые {s.UpdateEvery} ч") : L.T("by hand", "вручную"),
         s.UserAgent,
     }.Where(x => !string.IsNullOrEmpty(x)));
-    public string Expires => s.Expire == 0 ? "" : (Expired ? L.T("ended ", "закончилась ") : L.T("until ", "до ")) + Format.Date(s.Expire);
-    public bool Expired => s.Expire != 0 && s.Expire < DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    public string Expires => Format.Expiry(s.Expire).Text;
+    public bool Expired => Format.Expiry(s.Expire).Ended;
     public bool HasLimit => s.Total > 0;
     public double Used => s.Total > 0 ? Math.Min(100, 100.0 * (s.Upload + s.Download) / s.Total) : 0;
     public string Usage => s.Total > 0

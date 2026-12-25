@@ -235,9 +235,7 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
                 var ok = await shell.Try(async () =>
                 {
                     // on top of what is in force now: the routing page and the web save to the same place
-                    s = await shell.Api.Get("settings", Json.Default.JsonObject);
-                    foreach (var (key, v) in part) s[key] = Node(v);
-                    await shell.Api.Put("settings", s, Json.Default.JsonObject);
+                    s = await shell.ChangeSettings(all => { foreach (var (key, v) in part) all[key] = Node(v); });
                 });
                 if (ok)
                 {
@@ -404,7 +402,7 @@ public sealed partial class SettingsPage(Shell shell) : ObservableObject
         Accept = async () =>
         {
             JsonText.Check(text, L.T("The file", "Файл"));
-            await shell.Api.PostLong("restore", text);
+            await shell.InTurn(() => shell.Api.PostLong("restore", text));
             Undo();
             await shell.Reload();
             shell.Say(L.T("Restored", "Восстановлено"));
